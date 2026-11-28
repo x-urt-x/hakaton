@@ -1,0 +1,703 @@
+{
+  "simulation": {
+    "seed": 42,
+    "start_utc": "2026-01-01T12:00:00Z",
+    "duration_s": 900,
+    "interval_ms": 60000,
+    "save_raw_adc": true,
+    "truth_step_s": 0.5
+  },
+  "acoustic": {
+    "speed_of_sound_m_s": 343.0,
+    "reference_distance_m": 20.0,
+    "minimum_distance_m": 5.0,
+    "spreading_exponent": 1.0,
+    "absorption_per_km": 0.02,
+    "global_noise_rms_adc": 1.5,
+    "local_noise_rms_adc": 2.0,
+    "background_tones": [
+      {
+        "frequency_hz": 180,
+        "amplitude_adc": 3.0
+      }
+    ]
+  },
+  "communication": {
+    "delay_min_s": 0,
+    "delay_max_s": 300,
+    "loss_probability": 0.0
+  },
+  "devices": [
+    {
+      "id": "A01",
+      "sensor_type": "acoustic",
+      "position_m": [
+        -5083,
+        -4945,
+        15.0
+      ],
+      "wind_drift": true
+    },
+    {
+      "id": "A02",
+      "sensor_type": "acoustic",
+      "position_m": [
+        31,
+        -5012,
+        15.0
+      ],
+      "wind_drift": true
+    },
+    {
+      "id": "A03",
+      "sensor_type": "acoustic",
+      "position_m": [
+        4987,
+        -4928,
+        15.0
+      ],
+      "wind_drift": true
+    },
+    {
+      "id": "A04",
+      "sensor_type": "acoustic",
+      "position_m": [
+        -5083,
+        40,
+        15.0
+      ],
+      "wind_drift": true
+    },
+    {
+      "id": "A05",
+      "sensor_type": "acoustic",
+      "position_m": [
+        -60,
+        -82,
+        15.0
+      ],
+      "wind_drift": true
+    },
+    {
+      "id": "A06",
+      "sensor_type": "acoustic",
+      "position_m": [
+        5005,
+        96,
+        15.0
+      ],
+      "wind_drift": true
+    },
+    {
+      "id": "A07",
+      "sensor_type": "acoustic",
+      "position_m": [
+        -4953,
+        5052,
+        15.0
+      ],
+      "wind_drift": true
+    },
+    {
+      "id": "A08",
+      "sensor_type": "acoustic",
+      "position_m": [
+        44,
+        5057,
+        15.0
+      ],
+      "wind_drift": true
+    },
+    {
+      "id": "A09",
+      "sensor_type": "acoustic",
+      "position_m": [
+        5003,
+        4925,
+        15.0
+      ],
+      "wind_drift": true
+    }
+  ],
+  "sources": [
+    {
+      "id": "moving_motor",
+      "kind": "motor",
+      "start_s": 0,
+      "end_s": 900,
+      "fade_s": 4,
+      "amplitude_adc": 6000,
+      "trajectory": [
+        {
+          "t_s": 0,
+          "position_m": [
+            -5116.388,
+            -833.111,
+            0
+          ]
+        },
+        {
+          "t_s": 15,
+          "position_m": [
+            -4931.354,
+            -665.006,
+            0
+          ]
+        },
+        {
+          "t_s": 30,
+          "position_m": [
+            -4742.177,
+            -501.578,
+            0
+          ]
+        },
+        {
+          "t_s": 45,
+          "position_m": [
+            -4548.973,
+            -342.93,
+            0
+          ]
+        },
+        {
+          "t_s": 60,
+          "position_m": [
+            -4351.864,
+            -189.162,
+            0
+          ]
+        },
+        {
+          "t_s": 75,
+          "position_m": [
+            -4150.973,
+            -40.36900000000003,
+            0
+          ]
+        },
+        {
+          "t_s": 90,
+          "position_m": [
+            -3946.425,
+            103.356,
+            0
+          ]
+        },
+        {
+          "t_s": 105,
+          "position_m": [
+            -3738.348,
+            241.923,
+            0
+          ]
+        },
+        {
+          "t_s": 120,
+          "position_m": [
+            -3526.872,
+            375.245,
+            0
+          ]
+        },
+        {
+          "t_s": 135,
+          "position_m": [
+            -3312.13,
+            503.23900000000003,
+            0
+          ]
+        },
+        {
+          "t_s": 150,
+          "position_m": [
+            -3094.255,
+            625.826,
+            0
+          ]
+        },
+        {
+          "t_s": 165,
+          "position_m": [
+            -2873.384,
+            742.9269999999999,
+            0
+          ]
+        },
+        {
+          "t_s": 180,
+          "position_m": [
+            -2649.655,
+            854.471,
+            0
+          ]
+        },
+        {
+          "t_s": 195,
+          "position_m": [
+            -2423.208,
+            960.387,
+            0
+          ]
+        },
+        {
+          "t_s": 210,
+          "position_m": [
+            -2194.183,
+            1060.61,
+            0
+          ]
+        },
+        {
+          "t_s": 225,
+          "position_m": [
+            -1962.725,
+            1155.076,
+            0
+          ]
+        },
+        {
+          "t_s": 240,
+          "position_m": [
+            -1728.978,
+            1243.727,
+            0
+          ]
+        },
+        {
+          "t_s": 255,
+          "position_m": [
+            -1493.088,
+            1326.507,
+            0
+          ]
+        },
+        {
+          "t_s": 270,
+          "position_m": [
+            -1255.202,
+            1403.365,
+            0
+          ]
+        },
+        {
+          "t_s": 285,
+          "position_m": [
+            -1015.469,
+            1474.252,
+            0
+          ]
+        },
+        {
+          "t_s": 300,
+          "position_m": [
+            -774.04,
+            1539.124,
+            0
+          ]
+        },
+        {
+          "t_s": 315,
+          "position_m": [
+            -531.064,
+            1597.941,
+            0
+          ]
+        },
+        {
+          "t_s": 330,
+          "position_m": [
+            -286.693,
+            1650.666,
+            0
+          ]
+        },
+        {
+          "t_s": 345,
+          "position_m": [
+            -41.081,
+            1697.265,
+            0
+          ]
+        },
+        {
+          "t_s": 360,
+          "position_m": [
+            205.619,
+            1737.7109999999998,
+            0
+          ]
+        },
+        {
+          "t_s": 375,
+          "position_m": [
+            453.253,
+            1771.9769999999999,
+            0
+          ]
+        },
+        {
+          "t_s": 390,
+          "position_m": [
+            701.666,
+            1800.042,
+            0
+          ]
+        },
+        {
+          "t_s": 405,
+          "position_m": [
+            950.703,
+            1821.888,
+            0
+          ]
+        },
+        {
+          "t_s": 420,
+          "position_m": [
+            1200.208,
+            1837.5030000000002,
+            0
+          ]
+        },
+        {
+          "t_s": 435,
+          "position_m": [
+            1450.026,
+            1846.875,
+            0
+          ]
+        },
+        {
+          "t_s": 450,
+          "position_m": [
+            1700.0,
+            1850.0,
+            0
+          ]
+        },
+        {
+          "t_s": 465,
+          "position_m": [
+            1949.974,
+            1846.875,
+            0
+          ]
+        },
+        {
+          "t_s": 480,
+          "position_m": [
+            2199.792,
+            1837.5030000000002,
+            0
+          ]
+        },
+        {
+          "t_s": 495,
+          "position_m": [
+            2449.297,
+            1821.888,
+            0
+          ]
+        },
+        {
+          "t_s": 510,
+          "position_m": [
+            2698.334,
+            1800.042,
+            0
+          ]
+        },
+        {
+          "t_s": 525,
+          "position_m": [
+            2946.747,
+            1771.9769999999999,
+            0
+          ]
+        },
+        {
+          "t_s": 540,
+          "position_m": [
+            3194.381,
+            1737.7109999999998,
+            0
+          ]
+        },
+        {
+          "t_s": 555,
+          "position_m": [
+            3441.081,
+            1697.265,
+            0
+          ]
+        },
+        {
+          "t_s": 570,
+          "position_m": [
+            3686.693,
+            1650.666,
+            0
+          ]
+        },
+        {
+          "t_s": 585,
+          "position_m": [
+            3931.064,
+            1597.941,
+            0
+          ]
+        },
+        {
+          "t_s": 600,
+          "position_m": [
+            4174.04,
+            1539.124,
+            0
+          ]
+        },
+        {
+          "t_s": 615,
+          "position_m": [
+            4415.469,
+            1474.252,
+            0
+          ]
+        },
+        {
+          "t_s": 630,
+          "position_m": [
+            4655.202,
+            1403.365,
+            0
+          ]
+        },
+        {
+          "t_s": 645,
+          "position_m": [
+            4893.088,
+            1326.507,
+            0
+          ]
+        },
+        {
+          "t_s": 660,
+          "position_m": [
+            5128.978,
+            1243.727,
+            0
+          ]
+        },
+        {
+          "t_s": 675,
+          "position_m": [
+            5362.725,
+            1155.076,
+            0
+          ]
+        },
+        {
+          "t_s": 690,
+          "position_m": [
+            5594.183,
+            1060.61,
+            0
+          ]
+        },
+        {
+          "t_s": 705,
+          "position_m": [
+            5823.208,
+            960.387,
+            0
+          ]
+        },
+        {
+          "t_s": 720,
+          "position_m": [
+            6049.655,
+            854.471,
+            0
+          ]
+        },
+        {
+          "t_s": 735,
+          "position_m": [
+            6273.384,
+            742.9269999999999,
+            0
+          ]
+        },
+        {
+          "t_s": 750,
+          "position_m": [
+            6494.255,
+            625.826,
+            0
+          ]
+        },
+        {
+          "t_s": 765,
+          "position_m": [
+            6712.13,
+            503.23900000000003,
+            0
+          ]
+        },
+        {
+          "t_s": 780,
+          "position_m": [
+            6926.872,
+            375.245,
+            0
+          ]
+        },
+        {
+          "t_s": 795,
+          "position_m": [
+            7138.348,
+            241.923,
+            0
+          ]
+        },
+        {
+          "t_s": 810,
+          "position_m": [
+            7346.425,
+            103.356,
+            0
+          ]
+        },
+        {
+          "t_s": 825,
+          "position_m": [
+            7550.973,
+            -40.36900000000003,
+            0
+          ]
+        },
+        {
+          "t_s": 840,
+          "position_m": [
+            7751.864,
+            -189.162,
+            0
+          ]
+        },
+        {
+          "t_s": 855,
+          "position_m": [
+            7948.973,
+            -342.93,
+            0
+          ]
+        },
+        {
+          "t_s": 870,
+          "position_m": [
+            8142.177,
+            -501.578,
+            0
+          ]
+        },
+        {
+          "t_s": 885,
+          "position_m": [
+            8331.354,
+            -665.006,
+            0
+          ]
+        },
+        {
+          "t_s": 900,
+          "position_m": [
+            8516.388,
+            -833.111,
+            0
+          ]
+        }
+      ],
+      "tones": [
+        {
+          "frequency_hz": 250,
+          "weight": 1
+        },
+        {
+          "frequency_hz": 750,
+          "weight": 0.4
+        }
+      ],
+      "motor_rate_hz": 40.0,
+      "motor_am_depth": 0.28,
+      "motor_fm_depth": 0.035,
+      "motor_variation": 0.12
+    },
+    {
+      "id": "click_1",
+      "kind": "pulse",
+      "start_s": 160,
+      "end_s": 160.12,
+      "position_m": [
+        -3900,
+        -4450,
+        0
+      ],
+      "amplitude_adc": 2600,
+      "pulse_duration_s": 0.1,
+      "attack_s": 0.003,
+      "decay_s": 0.035,
+      "tones": [
+        {
+          "frequency_hz": 1000,
+          "weight": 1
+        },
+        {
+          "frequency_hz": 2000,
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "id": "periodic_tone",
+      "kind": "pulse",
+      "start_s": 390,
+      "end_s": 410,
+      "period_s": 0.8,
+      "position_m": [
+        1700,
+        5600,
+        0
+      ],
+      "amplitude_adc": 4500,
+      "pulse_duration_s": 0.1,
+      "attack_s": 0.004,
+      "decay_s": 0.035,
+      "tones": [
+        {
+          "frequency_hz": 1437.5,
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "wind": {
+    "enabled": true,
+    "velocity_m_s": [
+      3.8,
+      0.8,
+      0.0
+    ],
+    "gust_rms_m_s": [
+      0.6,
+      0.55,
+      0.0
+    ],
+    "local_rms_m_s": [
+      0.35,
+      0.35,
+      0.0
+    ],
+    "step_s": 0.5,
+    "correlation_s": 18.0
+  }
+}

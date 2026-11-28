@@ -1,65 +1,247 @@
 # Kinéis Sensor Network
 
-Прототип распределённой сети автономных датчиков с передачей данных через спутниковую сеть Kinéis.
-
-Устройства на базе ESP32-S3 собирают данные датчиков, выполняют предварительную обработку и передают компактные бинарные пакеты. Сервер декодирует пакеты, сохраняет наблюдения в PostgreSQL и анализирует их для выделения событий.
-
-На текущем этапе реализуется акустический датчик. Архитектура предусматривает добавление других типов датчиков.
+Прототип сети датчиков, передающих компактные бинарные наблюдения через Kinéis. Общий формат пакета — 20 байт; симулятор и ESP32-S3 используют один C++11-обработчик, а Python-демонстрации — общий декодер.
 
 ## Структура проекта
 
-```text
-project/
-├── common/                 # Общая библиотека Python
-├── simulators/
-│   ├── acoustic/           # Симуляция акустических сигналов
-│   └── satellite/          # Симуляция спутниковой связи
-├── services/
-│   ├── kineis/             # Получение данных через Kinéis API
-│   └── events/             # Обработка наблюдений и событий
-├── tools/                  # Импорт данных симуляции
-├── firmware/               # Прошивка ESP32-S3
-├── backend/                # Backend на C# / ASP.NET Core
-└── database/               # SQL-схема PostgreSQL
-```
+| Путь | Назначение |
+|---|---|
+| `common/parser.py` | Декодирование бинарного пакета |
+| `common/reconstruction.py` | Восстановление графиков |
+| `common/packet_viewer.py` | Общее окно просмотра пакета |
+| `common/protocol.txt` | Описание бинарного протокола |
+| `firmware/esp32s3/acoustic_mvp/` | Прошивка ESP32-S3 и общий C++ DSP-код |
+| `simulators/acoustic/` | Акустический симулятор |
+| `tools/` | Текстовый и графический USB/HEX-просмотрщики |
+| `database/sensor_schema_v2.sql` | Схема PostgreSQL |
+| `simulators/satellite/`, `services/`, `backend/` | Зарезервированные каталоги; реализация отсутствует |
 
-## Архитектура
+## 1. Подготовка окружения
 
-- Реальные данные поступают через Kinéis API, данные симуляции — через `packets.jsonl`.
-- Оба источника используют общий бинарный декодер и парсер.
-- PostgreSQL хранит исходные пакеты и декодированные наблюдения.
-- Сервисы работают с БД напрямую. Backend предоставляет подготовленные данные клиенту.
-- Постоянные сервисы планируется запускать в отдельных Docker-контейнерах; Python-сервисы используют общий образ.
+Все команды ниже выполняются **из корня репозитория**. Примеры рассчитаны на Windows. Для Python требуется Python 3 и для сборки симулятора — `g++` с поддержкой C++11 (например, MSYS2 UCRT64, каталог `C:\msys64\ucrt64\bin` в PATH).
 
-## Технологии
-
-- ESP32-S3, MAX9814, DS1302, Kinéis KIM1
-- C++11 / Arduino
-- Python
-- PostgreSQL 17
-- C# / ASP.NET Core
-- Docker
-
-## Локальная разработка
-
-Создание виртуального окружения Python (Windows):
-
-```cmd
+```powershell
 python -m venv .venv
-.venv\Scripts\activate
-pip install psycopg[binary] numpy matplotlib pyserial
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-Запуск PostgreSQL:
+В CMD вместо `Activate.ps1` используй `.venv\Scripts\activate.bat`.
+В Linux: `source .venv/bin/activate`; для GUI может понадобиться `python3-tk`.
 
-```cmd
+Проверка инструментов:
+
+```powershell
+python --version
+g++ --version
+docker --version
+docker info
+```
+
+## 2. Акустический симулятор
+
+### Сборка C++
+
+```powershell
+python -m simulators.acoustic.build
+```
+
+Параметров командной строки у `build` нет. Используется `g++` или компилятор из переменной окружения `CXX`. Результат — `acoustic.dll` (Windows), `libacoustic.so` (Linux) либо `libacoustic.dylib` (macOS) в `simulators/acoustic/`.
+
+Исходники `acoustic.cpp` и `acoustic.h` берутся непосредственно из `firmware/esp32s3/acoustic_mvp/`, `bridge.cpp` — из симулятора. При генерации библиотека автоматически собирается, если отсутствует или эти исходники/скрипт сборки изменились. Копии DSP-исходников не нужны.
+
+### Генерация
+
+```powershell
+python -m simulators.acoustic.main
+python -m simulators.acoustic.main --save-raw
+```
+
+Первая команда использует настройки `config.json`, вторая принудительно сохраняет исходные ADC-отсчёты для сравнения с восстановленным сигналом. В текущем конфиге `save_raw_adc` уже включён.
+
+### Просмотр результатов
+
+```powershell
+python -m simulators.acoustic.main --mode view
+python -m simulators.acoustic.main --mode view --device A02
+```
+
+Просмотр не запускает повторную генерацию. `--device` выбирает начальный объект; `Inspect packet` открывает общее окно `PacketViewer`.
+
+### Все параметры запуска
+
+| Параметр | По умолчанию | Описание |
+|---|---|---|
+| `--mode generate` | `generate` | Генерация наблюдений и запись результатов |
+| `--mode view` | — | Открытие уже сохранённых результатов |
+| `--config PATH` | `simulators/acoustic/config.json` | JSON-конфиг генерации; при просмотре используется как запасной вариант, если нет `scenario.json` |
+| `--output PATH` | `simulators/acoustic/output/` | Каталог записи или чтения результатов |
+| `--device ID` | Первый датчик | Начальный выбранный объект в режиме просмотра |
+| `--save-raw` | Не задан | Принудительно включить сохранение исходных ADC при генерации |
+| `-h`, `--help` | — | Справка CLI |
+
+Пример сохранения отдельного запуска и его просмотра:
+
+```powershell
+python -m simulators.acoustic.main --config simulators/acoustic/config.json --output runs/demo01 --save-raw
+python -m simulators.acoustic.main --mode view --output runs/demo01 --device A01
+python -m simulators.acoustic.main --help
+```
+
+При повторной генерации в тот же каталог результаты перезаписываются, предыдущие `raw_*.u16` удаляются. Для сохранения нескольких запусков указывай разные `--output`.
+
+### Основные параметры config.json
+
+| Ключ | Назначение | Текущее значение |
+|---|---|---|
+| `simulation.seed` | Seed случайных чисел | `42` |
+| `simulation.start_utc` | Начальное время UTC | `2026-01-01T12:00:00Z` |
+| `simulation.duration_s` | Длительность, с | `900` |
+| `simulation.interval_ms` | Интервал наблюдения, мс | `60000` |
+| `simulation.save_raw_adc` | Сохранять исходные отсчёты | `true` |
+| `simulation.truth_step_s` | Шаг сохранения координат, с | `0.5` |
+| `devices` | Конфигурация датчиков | Массив |
+| `sources` | Конфигурация источников | Массив |
+| `acoustic` | Параметры акустической модели | Объект |
+| `communication` | Параметры доставки пакетов | Объект |
+
+Длительность должна содержать целое число интервалов; интервал больше нуля и не превышает 180000 мс. Начало должно иметь точность не хуже целых миллисекунд.
+
+### Выходные файлы
+
+| Файл | Содержимое |
+|---|---|
+| `packets.jsonl` | Только доставленные пакеты |
+| `observations.jsonl` | Все наблюдения, включая потерянные, и диагностическое декодирование |
+| `ground_truth.jsonl` | Координаты объектов симуляции |
+| `scenario.json` | Снимок конфигурации запуска |
+| `raw_manifest.json` | Соответствие исходных ADC-файлов датчикам |
+| `raw_*.u16` | Исходные ADC, если сохранение включено |
+
+## 3. USB и HEX-просмотрщики
+
+Скорость USB Serial фиксирована: 115200 baud. Перед запуском закрой Arduino Serial Monitor и другие программы, использующие тот же COM-порт.
+
+Список доступных портов:
+
+```powershell
+python -m serial.tools.list_ports
+```
+
+Текстовый просмотрщик — JSON с декодированным пакетом и диагностические строки:
+
+```powershell
+python -m tools.read_serial COM3
+```
+
+Параметры: `port` — обязательный COM-порт; `-h` / `--help` — справка. На Linux можно указать, например, `/dev/ttyUSB0`.
+
+Графический просмотрщик (USB):
+
+```powershell
+python -m tools.read_serial_plot COM3
+```
+
+Просмотр отдельного HEX-пакета без подключения платы:
+
+```powershell
+python -m tools.read_serial_plot
+```
+
+Вставь 40 HEX-символов и нажми `Open HEX`.
+
+| Параметр графического просмотрщика | По умолчанию | Описание |
+|---|---|---|
+| `port` | Не задан | COM-порт; без него — offline HEX-режим |
+| `--interval-ms N` | `60000` | Номинальная длительность наблюдения, мс; допустимо 1–180000 |
+| `-h`, `--help` | — | Справка |
+
+Пример для пакета с интервалом 15 секунд:
+
+```powershell
+python -m tools.read_serial_plot --interval-ms 15000
+python -m tools.read_serial_plot COM3 --interval-ms 15000
+python -m tools.read_serial_plot --help
+python -m tools.read_serial --help
+```
+
+Параметр `--interval-ms` меняет интерпретацию пакета в просмотрщике, а не интервал прошивки. У USB/HEX-просмотрщика ось последовательности условная, не восстановленное абсолютное UTC-время. Оба Serial-просмотрщика отвечают на запросы `RTC?` и `TIME?`.
+
+## 4. Прошивка ESP32-S3
+
+Открой `firmware/esp32s3/acoustic_mvp/acoustic_mvp.ino` в Arduino IDE.
+
+- Arduino-ESP32 3.x, плата `ESP32S3 Dev Module`, CPU 240 MHz.
+- Для USB-UART разъёма: `USB CDC On Boot = Disabled`.
+- Установи библиотеку `Ds1302` by Rafa Couto. KIM1-библиотека уже находится в папке скетча.
+- Выбери COM-порт, скомпилируй и загрузи скетч.
+
+Настройки в начале `.ino` (это константы компиляции, не CLI):
+
+| Константа | По умолчанию | Назначение |
+|---|---|---|
+| `OUTPUT_MODE` | `MODE_BOTH` | `MODE_SERIAL` (1) — пакеты USB, `MODE_KINEIS` (2) — пакеты Kinéis, `MODE_BOTH` (3) — оба канала |
+| `USE_RTC` | `1` | Использование DS1302 |
+| `RTC_SYNC_FROM_USB` | `0` | `1` — принудительная синхронизация RTC через USB при запуске |
+| `MIC_TEST` | `0` | `1` — диагностика микрофона вместо отправки пакетов |
+| `PROFILE` | `1` | Вывод времени обработки |
+| `INTERVAL_MS` | `60000` | Номинальный интервал наблюдения, мс |
+
+При `MODE_KINEIS` диагностические сообщения по USB остаются доступны. Для автономной работы RTC должен содержать UTC. Для синхронизации установи `RTC_SYNC_FROM_USB=1`, прошей плату и запусти любой Serial-просмотрщик, затем верни `0` и повторно прошей. Интервал прошивки не меняется из Python; произвольные значения `INTERVAL_MS` ограничены размером блока и ёмкостью огибающей.
+
+## 5. PostgreSQL в Docker
+
+Первое создание контейнера (если его ещё нет):
+
+```powershell
 docker run -d --name acoustic-db --restart unless-stopped -e POSTGRES_DB=acoustic -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5433:5432 -v acoustic_pgdata:/var/lib/postgresql/data postgres:17
 ```
 
-Если контейнер уже создан, достаточно выполнить `docker start acoustic-db`.
+Параметры подключения: `127.0.0.1:5433`, база `acoustic`, пользователь `postgres`, пароль `postgres` (если не менялся). Порт доступен только локально. Пароль предназначен для локальной разработки.
 
-Для новой базы необходимо выполнить `database/sensor_schema_v2.sql`. Параметры локального подключения: `127.0.0.1:5433`, база `acoustic`, пользователь `postgres`, пароль `postgres`.
+### Создание таблиц
 
-## Статус
+Выполни один раз для пустой базы:
 
-Проект находится на стадии MVP. Прошивка, акустический симулятор и бинарный протокол реализованы. Общая библиотека, импорт в БД, обработка событий и Backend находятся на этапе разработки.
+```powershell
+docker cp database/sensor_schema_v2.sql acoustic-db:/tmp/schema.sql
+docker exec acoustic-db psql -U postgres -d acoustic -v ON_ERROR_STOP=1 -f /tmp/schema.sql
+```
+
+Проверка таблиц и управление контейнером:
+
+```powershell
+docker exec acoustic-db psql -U postgres -d acoustic -c "\dt"
+docker ps -a
+docker port acoustic-db
+docker logs acoustic-db
+docker stop acoustic-db
+docker start acoustic-db
+```
+
+Интерактивная SQL-консоль (`\q` — выход):
+
+```powershell
+docker exec -it acoustic-db psql -U postgres -d acoustic
+```
+
+### Пересоздание базы (удаляет ВСЕ данные)
+
+Только если нужно начать с пустой базы:
+
+```powershell
+docker exec acoustic-db psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS acoustic WITH (FORCE);"
+docker exec acoustic-db psql -U postgres -d postgres -c "CREATE DATABASE acoustic;"
+```
+
+Затем повторно выполни команды создания таблиц. Контейнер и volume удалять не нужно. Переменная `POSTGRES_PASSWORD` задаёт пароль только при первой инициализации volume.
+
+## 6. Docker-образы и состояние серверной части
+
+Python-приложения можно запускать независимо и в будущем помещать в отдельные контейнеры с общим образом. При сборке Docker-образов build context — корень репозитория (`context: .`), чтобы Dockerfile мог получить `common/` и необходимые исходники из других каталогов. Симулятору нужны общие DSP-файлы, остальным Python-компонентам — только соответствующие Python-модули.
+
+Dockerfile и Compose пока не созданы. Спутниковый симулятор, импорт JSONL в PostgreSQL, Kinéis API collector, event processor и C# backend пока не реализованы в этом архиве. Общий парсер пока возвращает коды бинарного протокола, а не полную модель БД.
+
+## 7. Правило ведения README
+
+При добавлении или изменении компонента обновлять этот README в том же изменении проекта: команда запуска из корня, все параметры и их значения по умолчанию, примеры, необходимые зависимости и входные/выходные файлы. Указывать, какие компоненты и команды пока не реализованы. Не документировать предполагаемые параметры как работающие.
