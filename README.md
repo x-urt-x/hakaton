@@ -11,10 +11,10 @@
 | `common/packet_viewer.py` | Общее окно просмотра пакета |
 | `common/protocol.txt` | Описание бинарного протокола |
 | `firmware/esp32s3/acoustic_mvp/` | Прошивка ESP32-S3 и общий C++ DSP-код |
-| `simulators/acoustic/` | Акустический симулятор |
+| `simulator/` | Универсальный симулятор сети датчиков; сейчас реализован акустический датчик |
 | `tools/` | Текстовый и графический USB/HEX-просмотрщики |
 | `database/sensor_schema_v2.sql` | Схема PostgreSQL |
-| `simulators/satellite/`, `services/`, `backend/` | Зарезервированные каталоги; реализация отсутствует |
+| `services/`, `backend/` | Зарезервированные каталоги; реализация отсутствует |
 
 ## 1. Подготовка окружения
 
@@ -38,23 +38,27 @@ docker --version
 docker info
 ```
 
-## 2. Акустический симулятор
+## 2. Симулятор сети датчиков
+
+Симулятор имеет общую модель окружающего мира, движения объектов и доставки пакетов. Сейчас реализован акустический тип датчика. Другие типы будут добавляться как отдельные модули внутри `simulator/`, а не как отдельные приложения. Задержки и потери пакетов моделируются в существующем симуляторе; отдельной симуляции спутников нет.
 
 ### Сборка C++
 
 ```powershell
-python -m simulators.acoustic.build
+python -m simulator.build
 ```
 
-Параметров командной строки у `build` нет. Используется `g++` или компилятор из переменной окружения `CXX`. Результат — `acoustic.dll` (Windows), `libacoustic.so` (Linux) либо `libacoustic.dylib` (macOS) в `simulators/acoustic/`.
+Параметров командной строки у `build` нет. Используется `g++` или компилятор из переменной окружения `CXX`. Результат — `acoustic.dll` (Windows), `libacoustic.so` (Linux) либо `libacoustic.dylib` (macOS) в `simulator/`.
+
+После переноса в `simulator/` путь к прошивке в `simulator/build.py` должен начинаться с `ROOT.parent`, а импорт сборщика в `simulator/simulation/processors/acoustic.py` — с `from ...build import LIB, build, needs_build`.
 
 Исходники `acoustic.cpp` и `acoustic.h` берутся непосредственно из `firmware/esp32s3/acoustic_mvp/`, `bridge.cpp` — из симулятора. При генерации библиотека автоматически собирается, если отсутствует или эти исходники/скрипт сборки изменились. Копии DSP-исходников не нужны.
 
 ### Генерация
 
 ```powershell
-python -m simulators.acoustic.main
-python -m simulators.acoustic.main --save-raw
+python -m simulator.main
+python -m simulator.main --save-raw
 ```
 
 Первая команда использует настройки `config.json`, вторая принудительно сохраняет исходные ADC-отсчёты для сравнения с восстановленным сигналом. В текущем конфиге `save_raw_adc` уже включён.
@@ -62,8 +66,8 @@ python -m simulators.acoustic.main --save-raw
 ### Просмотр результатов
 
 ```powershell
-python -m simulators.acoustic.main --mode view
-python -m simulators.acoustic.main --mode view --device A02
+python -m simulator.main --mode view
+python -m simulator.main --mode view --device A02
 ```
 
 Просмотр не запускает повторную генерацию. `--device` выбирает начальный объект; `Inspect packet` открывает общее окно `PacketViewer`.
@@ -74,8 +78,8 @@ python -m simulators.acoustic.main --mode view --device A02
 |---|---|---|
 | `--mode generate` | `generate` | Генерация наблюдений и запись результатов |
 | `--mode view` | — | Открытие уже сохранённых результатов |
-| `--config PATH` | `simulators/acoustic/config.json` | JSON-конфиг генерации; при просмотре используется как запасной вариант, если нет `scenario.json` |
-| `--output PATH` | `simulators/acoustic/output/` | Каталог записи или чтения результатов |
+| `--config PATH` | `simulator/config.json` | JSON-конфиг генерации; при просмотре используется как запасной вариант, если нет `scenario.json` |
+| `--output PATH` | `simulator/output/` | Каталог записи или чтения результатов |
 | `--device ID` | Первый датчик | Начальный выбранный объект в режиме просмотра |
 | `--save-raw` | Не задан | Принудительно включить сохранение исходных ADC при генерации |
 | `-h`, `--help` | — | Справка CLI |
@@ -83,9 +87,9 @@ python -m simulators.acoustic.main --mode view --device A02
 Пример сохранения отдельного запуска и его просмотра:
 
 ```powershell
-python -m simulators.acoustic.main --config simulators/acoustic/config.json --output runs/demo01 --save-raw
-python -m simulators.acoustic.main --mode view --output runs/demo01 --device A01
-python -m simulators.acoustic.main --help
+python -m simulator.main --config simulator/config.json --output runs/demo01 --save-raw
+python -m simulator.main --mode view --output runs/demo01 --device A01
+python -m simulator.main --help
 ```
 
 При повторной генерации в тот же каталог результаты перезаписываются, предыдущие `raw_*.u16` удаляются. Для сохранения нескольких запусков указывай разные `--output`.
@@ -238,9 +242,9 @@ docker exec acoustic-db psql -U postgres -d postgres -c "CREATE DATABASE acousti
 
 ## 6. Docker-образы и состояние серверной части
 
-Python-приложения можно запускать независимо и в будущем помещать в отдельные контейнеры с общим образом. При сборке Docker-образов build context — корень репозитория (`context: .`), чтобы Dockerfile мог получить `common/` и необходимые исходники из других каталогов. Симулятору нужны общие DSP-файлы, остальным Python-компонентам — только соответствующие Python-модули.
+Python-приложения можно запускать независимо и в будущем помещать в отдельные контейнеры с общим образом. При сборке Docker-образов build context — корень репозитория (`context: .`), чтобы Dockerfile мог получить `common/` и необходимые исходники из других каталогов. Для акустического модуля симулятору нужны общие DSP-файлы, остальным Python-компонентам — только соответствующие Python-модули.
 
-Dockerfile и Compose пока не созданы. Спутниковый симулятор, импорт JSONL в PostgreSQL, Kinéis API collector, event processor и C# backend пока не реализованы в этом архиве. Общий парсер пока возвращает коды бинарного протокола, а не полную модель БД.
+Dockerfile и Compose пока не созданы. Импорт JSONL в PostgreSQL, Kinéis API collector, event processor и C# backend пока не реализованы в этом архиве. Общий парсер пока возвращает коды бинарного протокола, а не полную модель БД.
 
 ## 7. Правило ведения README
 

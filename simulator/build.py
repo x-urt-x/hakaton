@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-SRC = ROOT.parents[1] / 'firmware' / 'esp32s3' / 'acoustic_mvp'
+SRC = ROOT.parent / 'firmware' / 'esp32s3' / 'acoustic_mvp'
 BRIDGE = ROOT / 'bridge.cpp'
 SYSTEM = platform.system()
 NAME = 'acoustic.dll' if SYSTEM == 'Windows' else ('libacoustic.dylib' if SYSTEM == 'Darwin' else 'libacoustic.so')

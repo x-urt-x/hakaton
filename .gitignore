@@ -4,4 +4,4 @@ __pycache__/
 *.dll
 *.so
 *.dylib
-simulators/acoustic/output/
+simulator/output/

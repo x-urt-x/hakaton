@@ -3,7 +3,7 @@ import os
 import shutil
 from pathlib import Path
 import numpy as np
-from simulators.acoustic.build import LIB, build, needs_build
+from ...build import LIB, build, needs_build
 
 _lib = None
 _dll_dirs = []
