@@ -1,0 +1,11 @@
+[
+  {
+    "id": "demo-1",
+    "type": "manual_example",
+    "initial": {"status": "draft", "parameters": [{"name": "reading", "minimum": 10, "maximum": 30, "unit": "units"}]},
+    "revisions": [
+      {"accepted": true, "reason": "Manual review of example reading", "observation_ids": [], "proposed": {"status": "reviewed", "parameters": [{"name": "reading", "value": 20, "minimum": 18, "maximum": 22, "unit": "units"}]}},
+      {"accepted": false, "reason": "Example rejected proposal", "observation_ids": [], "proposed": {"status": "reviewed", "parameters": [{"name": "reading", "value": 25, "minimum": 24, "maximum": 26, "unit": "units"}]}}
+    ]
+  }
+]

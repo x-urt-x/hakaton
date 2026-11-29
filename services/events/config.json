@@ -1,0 +1,6 @@
+{
+  "window_seconds": 300,
+  "delivery_delay_seconds": 300,
+  "step_seconds": 60,
+  "poll_seconds": 10
+}
