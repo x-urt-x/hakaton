@@ -643,6 +643,9 @@
         0
       ],
       "amplitude_adc": 2600,
+	"propagation": {
+	    "spreading_exponent": 0.6
+	},
       "pulse_duration_s": 0.1,
       "attack_s": 0.003,
       "decay_s": 0.035,
@@ -669,6 +672,9 @@
         0
       ],
       "amplitude_adc": 4500,
+	"propagation": {
+	    "spreading_exponent": 0.6
+	},
       "pulse_duration_s": 0.1,
       "attack_s": 0.004,
       "decay_s": 0.035,

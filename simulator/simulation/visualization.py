@@ -10,7 +10,7 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib import colormaps
 from .generators.acoustic import motor_terms
-from common.parser import decode
+from common.packet_decoder import decode
 from common.reconstruction import (time_step, envelope_centers, envelope_times, reconstruct,
                                    impulse_points, reconstruct_with_impulses)
 from common.packet_viewer import PacketViewer

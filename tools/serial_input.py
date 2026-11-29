@@ -1,6 +1,6 @@
 """USB transport shared by the console and graphical demonstrations."""
 from datetime import datetime, timezone
-from common.parser import decode_hex
+from common.packet_decoder import decode_hex
 
 
 def handle_line(port, line):

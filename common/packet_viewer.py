@@ -4,7 +4,7 @@ from tkinter import ttk
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
-from .parser import decode
+from .packet_decoder import decode
 from .reconstruction import (time_step, reconstruct, impulse_shapes, impulse_points,
                              reconstruct_with_impulses)
 

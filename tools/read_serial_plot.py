@@ -2,7 +2,7 @@
 import argparse
 from datetime import datetime, timezone
 import tkinter as tk
-from common.parser import decode_hex
+from common.packet_decoder import decode_hex
 from common.packet_viewer import PacketViewer
 from .serial_input import handle_line
 

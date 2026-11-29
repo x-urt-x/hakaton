@@ -68,7 +68,7 @@ bool acoustic_begin(AcousticState* state, uint32_t interval_ms,uint32_t start_ms
     state->points=state->blocks=state->pulse_count=0; state->start_level=state->last_level; state->first_peak=state->last_peak=state->last_period=0;
     state->sum_period=state->sum_jitter=state->sum_level=state->sum_duration=0;
     memset(state->band_sum,0,sizeof(state->band_sum)); memset(state->best,0,sizeof(state->best));
-    memset(&state->current,0,sizeof(state->current)); state->clipping=state->active=state->rejecting=false;
+    memset(&state->current,0,sizeof(state->current)); state->clipping=state->active=false;
     return true;
 }
 // Use the latest 16 block levels even across observation boundaries.
@@ -125,21 +125,38 @@ static void add_pulse(AcousticState* state, uint16_t end){
     state->active=false;
 }
 static void impulse(AcousticState* state, uint16_t rms,const uint16_t* data,uint16_t n,const uint32_t* bands){
-    uint16_t bg=(uint16_t)(state->baseline/256);
-    uint16_t high=bg*2+8, low=bg+bg/2+4;
-    if(high<16)high=16;
-    if(state->rejecting){if(rms<low)state->rejecting=false;}
-    else if(state->active){
-        if(rms<low) add_pulse(state, state->blocks);
-        else if(state->blocks-state->pulse_start>=32){state->active=false;state->rejecting=true;}
-    }else if(rms>=high){
-        state->active=true;state->pulse_start=state->blocks;memset(&state->current,0,sizeof(state->current));
+    const uint16_t bg=(uint16_t)(state->baseline/256);
+    uint32_t relative=(uint32_t)bg*PULSE_RELATIVE_THRESHOLD+PULSE_RELATIVE_MARGIN;
+    if(relative<PULSE_RELATIVE_MIN_RMS)relative=PULSE_RELATIVE_MIN_RMS;
+    const bool loud=(rms>=relative || rms>=PULSE_ABSOLUTE_THRESHOLD);
+    const bool rising=state->previous_rms_ready && rms>state->previous_rms &&
+        (uint16_t)(rms-state->previous_rms)>=PULSE_MIN_RISE_RATE;
+    const bool was_active=state->active;
+    if(state->active){
+        const uint16_t age=state->blocks-state->pulse_start;
+        const uint16_t since_peak=state->blocks-state->current.time;
+        // Confirm only a sufficiently large, fast fall from the local peak.
+        if(age<=PULSE_MAX_DURATION_MS/16U && since_peak && rms<state->current.rms){
+            const uint16_t excursion=state->current.rms-state->pulse_floor;
+            const uint16_t drop=state->current.rms-rms;
+            if((uint32_t)drop*100U >= (uint32_t)excursion*PULSE_MIN_DROP_PERCENT &&
+               (uint32_t)drop >= (uint32_t)since_peak*PULSE_MIN_FALL_RATE){
+                add_pulse(state,state->blocks);
+            }
+        }
+        // Sustained or slowly decaying candidates are not pulses.
+        if(state->active && age>=PULSE_MAX_DURATION_MS/16U)state->active=false;
+    }
+    if(!was_active && loud && rising){
+        state->active=true;state->pulse_start=state->blocks;state->pulse_floor=state->previous_rms;
+        memset(&state->current,0,sizeof(state->current));
     }
     if(state->active && rms>state->current.rms){
         state->current.rms=rms;state->current.time=state->blocks;
         state->current.freq=dominant(data,n);shares(bands,state->current.low,state->current.mid);
     }
     if(!state->active)state->baseline+=((int32_t)rms*256-state->baseline)/8;
+    state->previous_rms=rms;state->previous_rms_ready=true;
 }
 bool acoustic_feed(AcousticState* state, const uint16_t* data,uint16_t n){
     if(!n || n>128 || state->samples_seen+n>state->interval*8UL || (n!=128 && state->samples_seen+n!=state->interval*8UL))return false;
@@ -157,7 +174,7 @@ bool acoustic_feed(AcousticState* state, const uint16_t* data,uint16_t n){
         bands[0]+=(uint32_t)((int32_t)l*l);bands[1]+=(uint32_t)((int32_t)m*m);bands[2]+=(uint32_t)((int32_t)h*h);
     }
     uint16_t rms=root32(energy/n);
-    if(!state->blocks && !state->baseline)state->baseline=(int32_t)rms*256;
+    if(!state->previous_rms_ready)state->baseline=(int32_t)rms*256;
     impulse(state, rms,data,n,bands);
     // Scale energies before accumulation to avoid overflow in long windows.
     if(!state->active)for(uint8_t i=0;i<3;++i)state->band_sum[i]+=(bands[i]/n)/4;
@@ -172,7 +189,8 @@ static uint16_t timecode(uint32_t ms,uint16_t step,uint16_t limit){return cap((m
 static uint8_t durcode(uint16_t blocks){uint16_t n=1;uint8_t k=0;while(k<7 && blocks>n){n<<=1;++k;}return k;}
 bool acoustic_finish(AcousticState* state, uint8_t* p){
     if(state->samples_seen!=state->interval*8UL)return false;
-    if(state->active)add_pulse(state, state->blocks);
+    // An incomplete candidate has no confirmed fall; do not encode it.
+    state->active=false;
     if(state->blocks&15)add_point(state);
     memset(p,0,20);
     uint16_t step=state->interval<=65520UL?16:48;

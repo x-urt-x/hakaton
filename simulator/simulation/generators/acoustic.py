@@ -58,7 +58,12 @@ class AcousticGenerator:
                 distance = np.linalg.norm(position(source, emit)-receiver, axis=-1)
                 emit = t-distance/c['speed_of_sound_m_s']
             distance = np.linalg.norm(position(source, emit)-receiver, axis=-1)
-            gain = (c['reference_distance_m']/np.maximum(distance,c['minimum_distance_m']))**c['spreading_exponent']
+            # Optional source-level overrides for synthetic demonstration scenarios.
+            propagation = source.get('propagation', {})
+            reference = float(propagation.get('reference_distance_m', c['reference_distance_m']))
+            exponent = float(propagation.get('spreading_exponent', c['spreading_exponent']))
+            absorption = float(propagation.get('absorption_per_km', c.get('absorption_per_km', 0.02)))
+            gain = (reference/np.maximum(distance,c['minimum_distance_m']))**exponent
             relative = emit-source.get('start_s',0)
             active = (relative>=0) & (emit<source.get('end_s',float('inf')))
             kind = source.get('kind','tone')
@@ -88,7 +93,7 @@ class AcousticGenerator:
             waveform = np.zeros(count)
             for tone in source['tones']:
                 f = tone['frequency_hz']
-                alpha = c.get('absorption_per_km',0.02)*(f/1000)**2
+                alpha = absorption*(f/1000)**2
                 waveform += tone.get('weight',1)*np.sin(2*np.pi*f*phase_time+tone.get('phase_rad',0))*np.exp(-alpha*distance/1000)
             signal += gain*env*source['amplitude_adc']*waveform
         return np.clip(np.rint(self.device.get('adc_bias',512)+signal*self.gain),0,1023).astype(np.uint16)
