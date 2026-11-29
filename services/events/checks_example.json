@@ -1,0 +1,17 @@
+[
+  {
+    "hypothesis_id": "observed:1:single",
+    "base_revision": 2,
+    "device_id": "B",
+    "observation_id": 2,
+    "block_part": "single",
+    "checks": [
+      {"name": "Level", "status": "unknown", "reason": "Not assessed"},
+      {"name": "Timing", "status": "unknown", "reason": "Not assessed"},
+      {"name": "Frequency", "status": "unknown", "reason": "Not assessed"}
+    ],
+    "decision": "unknown",
+    "reason": "Illustrative review with no supplied assessments",
+    "proposed": {}
+  }
+]

@@ -36,8 +36,13 @@ def load_rows(args):
                     a.pulse_type, a.clipping,
                     ps.id AS single_block_id, pd.id AS dual_block_id, pp.id AS periodic_block_id,
                     ps.peak_utc AS single_peak_utc, ps.peak_level AS single_peak_level,
+                    ps.dominant_frequency_hz AS single_dominant_frequency_hz,
+                    ps.low_share AS single_low_share, ps.mid_share AS single_mid_share,
+                    ps.high_share AS single_high_share,
                     pd.peak_1_utc AS dual_peak_1_utc, pd.peak_level_1 AS dual_peak_level_1,
                     pd.peak_2_utc AS dual_peak_2_utc, pd.peak_level_2 AS dual_peak_level_2,
+                    pd.dominant_frequency_1_hz AS dual_dominant_frequency_1_hz,
+                    pd.dominant_frequency_2_hz AS dual_dominant_frequency_2_hz,
                     pp.first_peak_utc, pp.mean_period_ms, pp.impulse_count, pp.mean_peak_level
              FROM observations o LEFT JOIN acoustic a ON a.id = o.id
              LEFT JOIN pulse_single ps ON ps.id = o.id

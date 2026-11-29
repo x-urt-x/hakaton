@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from math import isfinite
 from typing import Optional, Tuple
+from .spatial_region import SpatialRegion
 
 
 @dataclass(frozen=True)
@@ -61,8 +62,11 @@ class HypothesisState:
     parameters: Tuple[ParameterEstimate, ...] = ()
     confidence: Optional[float] = None
     status: str = "draft"
+    region: Optional[SpatialRegion] = None
 
     def __post_init__(self):
+        if self.region is not None and not isinstance(self.region, SpatialRegion):
+            raise TypeError("Expected SpatialRegion or None")
         object.__setattr__(self, "parameters", tuple(self.parameters))
         if self.start.lower is not None and self.end.upper is not None:
             if self.start.lower > self.end.upper:
@@ -83,6 +87,37 @@ class HypothesisRevision:
     after: HypothesisState
     status: str
     reason: str
+    observation: Optional["ObservationReference"] = None
+    checks: Tuple["FeatureCheck", ...] = ()
+    kind: str = "review"
+    reviewed_device_id: Optional[str] = None
+
+    @property
+    def device_id(self):
+        if self.observation is not None:
+            return self.observation.device_id
+        return self.reviewed_device_id
+
+
+@dataclass(frozen=True)
+class FeatureCheck:
+    name: str
+    status: str
+    reason: str
+    score: Optional[float] = None
+
+    def __post_init__(self):
+        if self.name not in ("Level", "Timing", "Frequency"):
+            raise ValueError("Invalid feature name")
+        if self.status not in ("compatible", "conflict", "unknown"):
+            raise ValueError("Invalid feature status")
+        if not self.reason.strip():
+            raise ValueError("Feature reason is required")
+        if self.score is not None:
+            if isinstance(self.score, bool) or not isfinite(self.score) or not 0 <= self.score <= 1:
+                raise ValueError("Feature score must be in [0, 1]")
+            if self.status == "unknown":
+                raise ValueError("Unknown feature must not have a score")
 
 
 @dataclass(frozen=True)
@@ -92,6 +127,10 @@ class ObservationReference:
     device_id: str
     block_part: str
     observed_peak_utc: Optional[datetime] = None
+    observed_dominant_frequency_hz: Optional[float] = None
+    observed_low_share: Optional[float] = None
+    observed_mid_share: Optional[float] = None
+    observed_high_share: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -103,17 +142,21 @@ class EventHypothesis:
     observation: Optional[ObservationReference] = None
 
     def record_revision(self, proposed: HypothesisState, *,
-                        observation_ids=(), accepted: bool, reason: str):
+                        observation_ids=(), accepted: Optional[bool], reason: str,
+                        observation=None, checks=(), kind="review", reviewed_device_id=None):
         """Record an externally supplied review decision without mutating history."""
         if not reason.strip():
             raise ValueError("Revision reason must not be empty")
+        if accepted is not None and type(accepted) is not bool:
+            raise ValueError("Expected bool or None")
         revision = HypothesisRevision(
             revision=len(self.history) + 1,
             observation_ids=tuple(observation_ids),
             before=self.state,
             after=proposed,
-            status="accepted" if accepted else "rejected",
-            reason=reason,
+            status="unknown" if accepted is None else ("accepted" if accepted else "rejected"),
+            reason=reason, observation=observation, checks=tuple(checks), kind=kind,
+            reviewed_device_id=reviewed_device_id,
         )
         return replace(self, state=proposed if accepted else self.state,
                        history=self.history + (revision,))

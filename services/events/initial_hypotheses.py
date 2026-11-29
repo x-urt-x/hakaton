@@ -14,13 +14,26 @@ def _parameter(name, value, unit):
 
 def _record(device_id, row, part, peak, parameters, event_type):
     observation_id = row['id']
-    ref = ObservationReference(observation_id, device_id, part, peak)
+    frequency_fields = {}
+    if part == 'single':
+        frequency_fields = dict(
+            observed_dominant_frequency_hz=row.get('single_dominant_frequency_hz'),
+            observed_low_share=row.get('single_low_share'),
+            observed_mid_share=row.get('single_mid_share'),
+            observed_high_share=row.get('single_high_share'),
+        )
+    elif part in ('dual-1', 'dual-2'):
+        peak_index = part[-1]
+        frequency_fields = dict(observed_dominant_frequency_hz=
+                                row.get(f'dual_dominant_frequency_{peak_index}_hz'))
+    ref = ObservationReference(observation_id, device_id, part, peak, **frequency_fields)
     record = EventHypothesis(id=f'observed:{observation_id}:{part}',
                              type=event_type, observation=ref)
     state = HypothesisState(parameters=tuple(parameters), status='unverified')
     return record.record_revision(
         state, observation_ids=(observation_id,), accepted=True,
-        reason='Registered stored observation; physical event not confirmed.')
+        reason='Registered stored observation; physical event not confirmed.',
+        observation=ref, kind="registration")
 
 
 def build_initial_hypotheses(streams):

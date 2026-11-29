@@ -10,6 +10,8 @@ from .background import BackgroundModel, build_background, MIN_DEVICES
 from .streams import build_streams
 from .hypothesis_review import load_review_records
 from .initial_hypotheses import build_initial_hypotheses
+from .hypothesis_checks import (apply_checks, load_checks, build_pulse_measurements,
+                                refine_observed_parameters, review_device_coverage)
 
 @dataclass
 class ProcessingWindow:
@@ -26,6 +28,7 @@ class DiagnosticResult:
     background: BackgroundModel
     streams: dict
     hypotheses: tuple = ()
+    pulse_measurements: tuple = ()
 
 
 def run_pipeline(args, window, reader=load_rows):
@@ -104,9 +107,16 @@ def run_pipeline(args, window, reader=load_rows):
     manual = load_review_records(getattr(args, 'review_file', None))
     if any(h.id.startswith('observed:') for h in manual):
         raise ValueError('Manual hypothesis IDs cannot use the reserved observed: prefix')
-    hypotheses = initial + manual
+    pulse_measurements = build_pulse_measurements(streams)
+    initial = refine_observed_parameters(initial, pulse_measurements)
+    hypotheses = apply_checks(initial + manual, load_checks(getattr(args, "checks_file", None)))
+    hypotheses = review_device_coverage(hypotheses, pulse_measurements,
+                                        (t.device_id for t in timelines))
     log(f'REVIEW records={len(hypotheses)} revisions={sum(len(h.history) for h in hypotheses)}')
     for h in hypotheses:
         log(f'REVIEW_RECORD {h.id} type={h.type} status={h.state.status} revisions={len(h.history)}')
+    log(f'PULSE_MEASUREMENTS total={len(pulse_measurements)} '
+        f'invalid={sum(m.status == "Invalid" for m in pulse_measurements)} '
+        f'incomplete={sum(m.status == "Incomplete" for m in pulse_measurements)}')
     log('DONE read-only diagnostics')
-    return DiagnosticResult(window,timelines,messages,drift,network,background,streams,hypotheses)
+    return DiagnosticResult(window,timelines,messages,drift,network,background,streams,hypotheses,pulse_measurements)

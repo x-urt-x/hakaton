@@ -50,6 +50,7 @@ def main():
     p.add_argument('--config', default=DEFAULT_CONFIG, help='Database .env')
     p.add_argument('--pipeline-config', default=DEFAULT_SETTINGS)
     p.add_argument('--review-file', type=Path, help='Optional manually authored JSON review records')
+    p.add_argument('--checks-file', type=Path, help='Explicit sequential review assessments in JSON')
     args = p.parse_args()
     if not args.source.strip() or args.source != args.source.strip():
         p.error('Invalid source')
