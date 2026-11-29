@@ -14,11 +14,12 @@
 | `common/protocol.txt` | Описание бинарного протокола |
 | `firmware/esp32s3/acoustic_mvp/` | Прошивка ESP32-S3 и общий C++ DSP-код |
 | `simulator/` | Универсальный симулятор сети датчиков; сейчас реализован акустический датчик |
-| `tools/` | Импорт JSONL, текстовый и графический USB/HEX-просмотрщики |
+| `tools/` | Однократный импорт JSONL и просмотр БД |
 | `database/sensor_schema_v2.sql` | Схема PostgreSQL |
 | `database/.env.example` | Шаблон параметров подключения и инициализации PostgreSQL |
 | `database/.env` | Локальная конфигурация БД (не включается в Git) |
-| `services/`, `backend/` | Зарезервированные каталоги; реализация отсутствует |
+| `services/serial/` | Непрерывное чтение USB Serial и запись в PostgreSQL |
+| `services/kineis/`, `services/events/`, `backend/` | Зарезервированные каталоги; реализация отсутствует |
 
 ## 1. Подготовка окружения
 
@@ -151,7 +152,7 @@ python -m simulator.main --mode view
 При необходимости повторного импорта:
 
 ```powershell
-python -m tools.import_simulation --simulation-id 1 -r
+python -m tools.import_simulation --session-id 1 -r
 ```
 
 ### Выходные файлы
@@ -165,7 +166,7 @@ python -m tools.import_simulation --simulation-id 1 -r
 | `raw_manifest.json` | Соответствие исходных ADC-файлов датчикам |
 | `raw_*.u16` | Исходные ADC, если сохранение включено |
 
-## 3. USB и HEX-просмотрщики
+## 3. USB Serial: сервис приёма данных
 
 Скорость USB Serial фиксирована: 115200 baud. Перед запуском закрой Arduino Serial Monitor и другие программы, использующие тот же COM-порт.
 
@@ -175,44 +176,38 @@ python -m tools.import_simulation --simulation-id 1 -r
 python -m serial.tools.list_ports
 ```
 
-Текстовый просмотрщик — JSON с декодированным пакетом и диагностические строки:
+### Запуск сервиса Serial
 
 ```powershell
-python -m tools.read_serial COM3
+python -m services.serial.main COM3 --device-id A01 --session-id 1
 ```
 
-Параметры: `port` — обязательный COM-порт; `-h` / `--help` — справка. На Linux можно указать, например, `/dev/ttyUSB0`.
-
-Графический просмотрщик (USB):
+В другом терминале:
 
 ```powershell
-python -m tools.read_serial_plot COM3
+python -m tools.view_database --source serial --session-id 1
 ```
 
-Просмотр отдельного HEX-пакета без подключения платы:
-
-```powershell
-python -m tools.read_serial_plot
-```
-
-Вставь 40 HEX-символов и нажми `Open HEX`.
-
-| Параметр графического просмотрщика | По умолчанию | Описание |
+| Параметр | По умолчанию | Описание |
 |---|---|---|
-| `port` | Не задан | COM-порт; без него — offline HEX-режим |
-| `--interval-ms N` | `60000` | Номинальная длительность наблюдения, мс; допустимо 1–180000 |
-| `-h`, `--help` | — | Справка |
+| `PORT` | Обязательный | COM-порт, например `COM3` или `/dev/ttyUSB0` |
+| `--session-id ID` | Обязательный | Идентификатор сессии (bigint); `source=serial` автоматически |
+| `--device-id ID` | Обязательный | Постоянный ID подключённого устройства |
+| `--interval-ms N` | `60000` | Начальный интервал наблюдения (1–180000 мс); сообщение `READY` обновляет его |
+| `--max-delay-ms N` | `300000` | Допустимая задержка доставки после номинального конца наблюдения |
+| `--clock-tolerance-ms N` | `5000` | Допустимое опережение номинального времени устройства относительно ПК |
+| `--config PATH` | `database/.env` | Настройки PostgreSQL |
+| `-h`, `--help` | — | Справка CLI |
 
-Пример для пакета с интервалом 15 секунд:
+Сумма задержки и допуска часов должна быть меньше часа; оба значения неотрицательные. `--interval-ms` не изменяет настройки прошивки. При подключении к уже работающей плате сообщение `READY` может быть пропущено, тогда нужен корректный начальный интервал. Используются `pyserial` и `psycopg` из `requirements.txt`; скорость 115200. `Ctrl+C` останавливает сервис. Для нескольких портов запускаются отдельные экземпляры с разными ID.
 
-```powershell
-python -m tools.read_serial_plot --interval-ms 15000
-python -m tools.read_serial_plot COM3 --interval-ms 15000
-python -m tools.read_serial_plot --help
-python -m tools.read_serial --help
-```
+`services.serial.serial_input.handle_raw_line()` отвечает на `RTC?` / `TIME?`, выделяет строки ровно из 40 HEX-символов и передаёт 20 байт в `common.observation_importer.import_observation()`. Декодирование выполняется один раз в общем импортёре; каждый пакет записывается атомарно. Диагностика прошивки выводится в консоль. `source=serial`, `session_id` берётся из CLI; время приёма берётся с ПК в UTC. Координаты и `message_uid` остаются NULL, поскольку в USB-строке их нет. Дедупликации с другими транспортами без UID нет.
 
-Параметр `--interval-ms` меняет интерпретацию пакета в просмотрщике, а не интервал прошивки. У USB/HEX-просмотрщика ось последовательности условная, не восстановленное абсолютное UTC-время. Оба Serial-просмотрщика отвечают на запросы `RTC?` и `TIME?`.
+Начало наблюдения восстанавливается из номинального времени внутри часа и времени приёма. Допуск часов не корректирует RTC и не подменяет время приёма; при опережении часов возможна отрицательная задержка на графике. По умолчанию для других импортёров допуск остаётся нулевым. Если временные метки выходят за допустимые границы, пакет отклоняется с диагностикой и HEX. При ошибке БД процесс завершится, выведя HEX не записанного пакета; постоянного буфера и автоматического переподключения пока нет.
+
+### Удаление прежних файлов
+
+После распаковки обновления останови старый процесс Serial и удали из `tools/` файлы `import_serial.py`, `serial_input.py`, `read_serial.py`, `read_serial_plot.py`, если они ещё существуют. Теперь сервис находится в `services/serial/`, а графики отображает `tools.view_database`. Старый автономный HEX-просмотр не входит в новый сервис. Оставь `tools/__init__.py`, `tools/import_simulation.py` и `tools/view_database.py`.
 
 ## 4. Прошивка ESP32-S3
 
@@ -234,7 +229,7 @@ python -m tools.read_serial --help
 | `PROFILE` | `1` | Вывод времени обработки |
 | `INTERVAL_MS` | `60000` | Номинальный интервал наблюдения, мс |
 
-При `MODE_KINEIS` диагностические сообщения по USB остаются доступны. Для автономной работы RTC должен содержать UTC. Для синхронизации установи `RTC_SYNC_FROM_USB=1`, прошей плату и запусти любой Serial-просмотрщик, затем верни `0` и повторно прошей. Интервал прошивки не меняется из Python; произвольные значения `INTERVAL_MS` ограничены размером блока и ёмкостью огибающей.
+При `MODE_KINEIS` диагностические сообщения по USB остаются доступны. Для автономной работы RTC должен содержать UTC. Для синхронизации установи `RTC_SYNC_FROM_USB=1`, прошей плату и запусти `services.serial.main`, затем верни `0` и повторно прошей. Интервал прошивки не меняется из Python; произвольные значения `INTERVAL_MS` ограничены размером блока и ёмкостью огибающей.
 
 ### Детектор коротких импульсов
 
@@ -292,7 +287,16 @@ docker run -d --name acoustic-db --restart unless-stopped --env-file database/.e
 
 Если контейнер уже существует и работает, пересоздавать его не требуется. Параметры файла должны соответствовать реальному подключению. Изменение `POSTGRES_PASSWORD`, `POSTGRES_USER` или `POSTGRES_DB` в файле не изменяет ранее инициализированную базу в существующем volume.
 
+Сессия идентифицируется парой (`source`, `session_id`); одинаковые ID допустимы у разных источников. Источник устанавливает импортёр, сессию задаёт оператор. Вход Kinéis пока не реализован.
+
 ### Создание таблиц
+
+Если требуется пересоздать существующую базу, останови импортёры и просмотрщик. Следующие две команды безвозвратно удаляют все её данные:
+
+```powershell
+docker exec acoustic-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE acoustic WITH (FORCE);"
+docker exec acoustic-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE acoustic;"
+```
 
 Выполни один раз для пустой базы:
 
@@ -331,18 +335,18 @@ docker exec acoustic-db psql -U postgres -d postgres -c "CREATE DATABASE acousti
 
 ## 6. Импорт симуляции в PostgreSQL
 
-Перед запуском установи зависимости (`python -m pip install -r requirements.txt`), запусти PostgreSQL, создай таблицы из `database/sensor_schema_v2.sql` и настрой `database/.env` (см. раздел 5). Схема БД не меняется.
+Перед запуском установи зависимости (`python -m pip install -r requirements.txt`), запусти PostgreSQL, создай таблицы из `database/sensor_schema_v2.sql` и настрой `database/.env` (см. раздел 5).
 
 Минимальный запуск из корня проекта:
 
 ```powershell
-python -m tools.import_simulation --simulation-id 1
+python -m tools.import_simulation --session-id 1
 ```
 
 | Параметр | По умолчанию | Описание |
 |---|---|---|
 | `PATH` (позиционный) | `simulator/output/packets.jsonl` | Путь к JSONL; относительный путь считается от текущего рабочего каталога |
-| `--simulation-id ID` | Обязательный | Идентификатор набора (bigint) |
+| `--session-id ID` | Обязательный | Идентификатор сессии (bigint); `source=simulation` автоматически |
 | `-r`, `--replace` | Выключен | Заменить существующий набор с этим ID |
 | `--start-hour HOUR` | Текущий UTC-час при запуске | Опорный UTC-час, например `2026-11-29T12` или `2026-11-29T12:00:00Z` |
 | `--latitude DEG` | `0.0` | Широта начала локальных координат, без полюсов |
@@ -353,8 +357,8 @@ python -m tools.import_simulation --simulation-id 1
 Примеры:
 
 ```powershell
-python -m tools.import_simulation --simulation-id 1 -r
-python -m tools.import_simulation runs/demo01/packets.jsonl --simulation-id 2 --start-hour 2026-11-29T12 --latitude 0 --longitude 0
+python -m tools.import_simulation --session-id 1 -r
+python -m tools.import_simulation runs/demo01/packets.jsonl --session-id 2 --start-hour 2026-11-29T12 --latitude 0 --longitude 0
 python -m tools.import_simulation --help
 ```
 
@@ -362,7 +366,7 @@ python -m tools.import_simulation --help
 
 Координаты XYZ преобразуются в WGS84 приближённо для локальной области: X — восток, Y — север, Z — высота в метрах. Начало по умолчанию — 0°, 0°. Время позиции — середина интервала, как в генераторе JSONL. Декодированные уровни записываются в ADC RMS (код × 2), частоты — Hz, доли — 0–1, длительности — мс, точки времени — UTC. Неопределённые значения — NULL. Нулевые коды обеих спектральных долей не позволяют отличить тишину от high-only сигнала; сохраняется переданная информация (0, 0, 1).
 
-Без `-r` существующий `simulation_id` запрещён. При `-r` старый набор заменяется атомарно в транзакции файла; если импорт завершается системной ошибкой или ни одна запись не импортирована, изменения откатываются. Некорректные строки и пакеты пропускаются с сообщением в консоли. Пустые строки не считаются пакетами. Повторный ненулевой `message_uid` для одного устройства и набора не вставляется. Без UID дедупликации отдельных пакетов нет.
+Без `-r` существующая пара (`source=simulation`, `session_id`) запрещена. При `-r` старый набор заменяется атомарно в транзакции файла; если импорт завершается системной ошибкой или ни одна запись не импортирована, изменения откатываются. Некорректные строки и пакеты пропускаются с сообщением в консоли. Пустые строки не считаются пакетами. Повторный ненулевой `message_uid` для одного источника, сессии и устройства не вставляется. Без UID дедупликации отдельных пакетов нет.
 
 Общий интерфейс для будущих источников:
 
@@ -374,20 +378,49 @@ with connect() as conn:
     observation_id = import_observation(conn, payload, metadata)
 ```
 
-`payload` — 20 байт; обязательные метаданные: `device_id`, `message_date_utc` (UTC/offset-aware datetime или ISO), `interval_ms`. `protocol_version` по умолчанию 1. Необязательные: `simulation_id`, `message_uid`, `observation_start_utc`, `max_delay_ms`, `position_date_utc`, `latitude`, `longitude`, `altitude_m`, `position_error_radius_m`. Если абсолютное начало неизвестно и нет гарантированной границы задержки `max_delay_ms < 3600000`, абсолютные времена остаются NULL. Соединение принадлежит источнику; функция открывает транзакцию на пакет (savepoint внутри внешней транзакции). Возвращает ID или None при дубликате. `parse_observation()` можно вызвать без подключения для проверки преобразования. Форматы radiation и GNSS пока содержат только `template_id`; неизвестные типы сохраняются только в observations.
+`payload` — 20 байт; обязательные метаданные: `source` (непустая строка), `session_id` (bigint), `device_id`, `message_date_utc` (UTC/offset-aware datetime или ISO), `interval_ms`. `protocol_version` по умолчанию 1. Необязательные: `message_uid`, `observation_start_utc`, `max_delay_ms`, `clock_tolerance_ms` (0 по умолчанию), `position_date_utc`, `latitude`, `longitude`, `altitude_m`, `position_error_radius_m`. Если абсолютное начало неизвестно и нет гарантированной границы задержки `max_delay_ms < 3600000`, абсолютные времена остаются NULL. Соединение принадлежит источнику; функция открывает транзакцию на пакет (savepoint внутри внешней транзакции). Возвращает ID или None при дубликате. `parse_observation()` можно вызвать без подключения для проверки преобразования. Форматы radiation и GNSS пока содержат только `template_id`; неизвестные типы сохраняются только в observations.
 
 Проверка количества импортированных записей:
 
 ```sql
-SELECT simulation_id, count(*) FROM observations GROUP BY simulation_id ORDER BY simulation_id;
+SELECT source, session_id, count(*) FROM observations GROUP BY source, session_id ORDER BY source, session_id;
 ```
 
 ## 7. Docker-образы и состояние серверной части
 
 Python-приложения можно запускать независимо и в будущем помещать в отдельные контейнеры с общим образом. При сборке Docker-образов build context — корень репозитория (`context: .`), чтобы Dockerfile мог получить `common/` и необходимые исходники из других каталогов. Для акустического модуля симулятору нужны общие DSP-файлы, остальным Python-компонентам — только соответствующие Python-модули.
 
-Dockerfile и Compose пока не созданы. Импорт JSONL реализован; Kinéis API collector, event processor и C# backend пока не реализованы. USB и HEX-просмотрщики и симулятор используют один `common/packet_decoder.py`. Общий импортёр использует этот же декодер. Старый `common/parser.py` после обновления можно удалить.
+Dockerfile и Compose пока не созданы. Импорт JSONL и Serial реализован; Kinéis API collector, event processor и C# backend пока не реализованы. USB и HEX-просмотрщики и симулятор используют один `common/packet_decoder.py`. Общий импортёр использует этот же декодер. Старый `common/parser.py` после обновления можно удалить.
 
 ## 8. Правило ведения README
 
 При добавлении или изменении компонента обновлять этот README в том же изменении проекта: команда запуска из корня, все параметры и их значения по умолчанию, примеры, необходимые зависимости и входные/выходные файлы. Указывать, какие компоненты и команды пока не реализованы. Не документировать предполагаемые параметры как работающие.
+
+## 9. PostgreSQL observation viewer
+
+Запуск из корня проекта (зависимости из `requirements.txt` и Tkinter):
+
+```powershell
+python -m tools.view_database --source simulation --session-id 1
+python -m tools.view_database --source serial --session-id 1
+python -m tools.view_database --source serial --session-id 1 --poll-seconds 1
+python -m tools.view_database --source simulation --session-id 1 --poll-seconds 0
+python -m tools.view_database --source simulation --session-id 1 --start 2026-11-29T12:00:00Z --end 2026-11-29T12:15:00Z
+```
+
+| Параметр | По умолчанию | Описание |
+|---|---|---|
+| `--source SOURCE` | Обязательный | Источник: `simulation`, `serial`, `kineis` и другие |
+| `--session-id ID` | Обязательный | Идентификатор сессии (bigint) |
+| `--start UTC` | Не задан | Начало окна (ISO 8601, без смещения трактуется как UTC) |
+| `--end UTC` | Не задан | Конец окна (ISO 8601, без смещения трактуется как UTC) |
+| `--device ID` | Все | Фильтр по идентификатору устройства |
+| `--config PATH` | `database/.env` | Настройки подключения |
+| `--poll-seconds SECONDS` | `2.0` | Интервал опроса после завершения предыдущего запроса; 0 отключает автообновление |
+| `-h`, `--help` | — | Справка CLI |
+
+Просмотрщик читает нормализованные таблицы `observations`, `acoustic`, `pulse_single`, `pulse_dual`, `pulse_periodic`. Бинарный `payload` не выбирается и декодер не используется. `common.reconstruction.reconstruct_stored_envelope()` строит кусочно-линейную RMS-огибающую из сохранённых уровней и UTC-точек; амплитуды уже в ADC RMS. Значения на -3 dB пересечениях приблизительные (181/256 от максимума). Точки single/dual показываются по сохранённым времени и уровню. Periodic показывает оценки по первому максимуму, среднему периоду и уровню; это не измеренные отдельные максимумы. Исходного ADC в БД нет. Неизвестные абсолютные времена остаются в таблице, но не рисуются; с заданными границами окна такие строки исключаются SQL-фильтром. Пропущенные интервалы не соединяются линиями.
+
+Автоматический опрос выполняется в фоновом потоке, не блокируя Tk. Каждый раз читается полный выбранный набор строк, а не только ID больше последнего: поддерживаются поздние вставки, изменения, удаления и атомарная замена пары source/session_id. Неизменившиеся данные не перерисовываются. При ошибке подключения последние данные остаются на экране, ошибка отображается в строке состояния, повтор выполняется автоматически. `Reload database` — ручной опрос; `Auto refresh` — временное отключение/включение автоматического опроса, если интервал больше нуля. `Full time range` включён по умолчанию; выключи его перед масштабированием, чтобы при поступлении данных сохранить выбранный диапазон X. Выбор устройства сохраняется, пока оно присутствует в наборе. Легенды находятся вне графиков. Запросы только на чтение, таймаут SQL 10 секунд (не таймаут установления соединения). Для длительной истории рекомендуется задать границы окна, так как опрос перечитывает все выбранные строки.
+
+Для отображения Serial используй `services.serial.main PORT --device-id ID --session-id 1` вместе с `tools.view_database --source serial --session-id 1`. DB viewer не открывает COM-порт и не выполняет импорт. Схема БД находится в `database/sensor_schema_v2.sql`; формат пакета и зависимости не изменены.

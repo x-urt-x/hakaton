@@ -41,6 +41,39 @@ def reconstruct(s, duration, step):
     return np.array(x),np.array([knots[t] for t in x])
 
 
+def reconstruct_stored_envelope(row):
+    """Return relative seconds and ADC RMS from normalized database fields.
+
+    Endpoint levels are measured; interior crossing levels are approximate.
+    Missing peak time cannot be recovered from normalized rows.
+    """
+    start = row['observation_start_utc']
+    end = row['observation_end_utc']
+    levels = (row['slow_start_level'], row['slow_end_level'], row['slow_peak_level'])
+    if start is None or end is None or any(v is None for v in levels):
+        return np.array([]), np.array([])
+    duration = (end - start).total_seconds()
+    if duration <= 0:
+        return np.array([]), np.array([])
+    first, last, peak_level = levels
+    knots = {0.: first, duration: last}
+    peak = row['slow_peak_utc']
+    if peak is not None:
+        t_peak = (peak - start).total_seconds()
+        if 0 <= t_peak <= duration:
+            for key, sign in [('slow_left_utc', -1), ('slow_right_utc', 1)]:
+                value = row[key]
+                if value is None:
+                    continue
+                t = (value - start).total_seconds()
+                if 0 < t < duration and sign * (t - t_peak) > 0:
+                    knots[t] = peak_level * 181 / 256
+            if 0 < t_peak < duration:
+                knots[t_peak] = peak_level
+    times = sorted(knots)
+    return np.array(times), np.array([knots[t] for t in times])
+
+
 def impulse_points(imp,duration,step):
     kind=imp['type']
     if kind=='single':

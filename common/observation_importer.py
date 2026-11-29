@@ -11,7 +11,7 @@ def utc(value):
     return value.astimezone(timezone.utc)
 
 
-def resolve_start_utc(start_ms, receipt, interval_ms, max_delay_ms=None):
+def resolve_start_utc(start_ms, receipt, interval_ms, max_delay_ms=None, clock_tolerance_ms=0):
     """Resolve modulo-hour time only when a delivery bound is supplied."""
     if not 0 <= start_ms < 3600000:
         raise ValueError('Invalid start_time_ms')
@@ -19,9 +19,12 @@ def resolve_start_utc(start_ms, receipt, interval_ms, max_delay_ms=None):
         return None
     if not 0 <= max_delay_ms < 3600000:
         raise ValueError('max_delay_ms must be in [0, 3600000)')
+    if not 0 <= clock_tolerance_ms < 3600000 - max_delay_ms:
+        raise ValueError('Delivery bound plus clock tolerance must be less than one hour')
     latest = utc(receipt) - timedelta(milliseconds=interval_ms)
-    candidate = latest.replace(minute=0, second=0, microsecond=0) + timedelta(milliseconds=start_ms)
-    if candidate > latest:
+    upper = latest + timedelta(milliseconds=clock_tolerance_ms)
+    candidate = upper.replace(minute=0, second=0, microsecond=0) + timedelta(milliseconds=start_ms)
+    if candidate > upper:
         candidate -= timedelta(hours=1)
     if latest - candidate > timedelta(milliseconds=max_delay_ms):
         raise ValueError('Observation time inconsistent with delivery bound')
@@ -73,6 +76,9 @@ def parse_observation(payload, metadata):
     if metadata.get('protocol_version', 1) != 1:
         raise ValueError('Unsupported protocol_version')
     receipt = utc(metadata['message_date_utc'])
+    tolerance = metadata.get('clock_tolerance_ms', 0)
+    if not isinstance(tolerance, int) or not 0 <= tolerance < 3600000:
+        raise ValueError('Invalid clock_tolerance_ms')
     start = metadata.get('observation_start_utc')
     if start is not None:
         start = utc(start)
@@ -80,16 +86,22 @@ def parse_observation(payload, metadata):
         if actual_ms != start_ms or start.microsecond % 1000:
             raise ValueError('Absolute observation time disagrees with payload')
     else:
-        start = resolve_start_utc(start_ms, receipt, interval, metadata.get('max_delay_ms'))
+        start = resolve_start_utc(start_ms, receipt, interval, metadata.get('max_delay_ms'), tolerance)
     end = _shift(start, interval)
-    if end is not None and end > receipt:
+    if end is not None and end > receipt + timedelta(milliseconds=tolerance):
         raise ValueError('Observation ends after receipt')
     device = metadata['device_id']
     if not isinstance(device, str) or not device.strip():
         raise ValueError('Invalid device_id')
+    source = metadata.get('source')
+    session_id = metadata.get('session_id')
+    if not isinstance(source, str) or not source.strip() or source != source.strip():
+        raise ValueError('Invalid source')
+    if type(session_id) is not int or not -(2**63) <= session_id < 2**63:
+        raise ValueError('Invalid session_id (expected bigint)')
     position_date = metadata.get('position_date_utc')
     rows = {'observations': {
-        'simulation_id': metadata.get('simulation_id'), 'device_id': device,
+        'source': source, 'session_id': session_id, 'device_id': device,
         'sensor_type': sensor_type, 'protocol_version': 1,
         'message_uid': metadata.get('message_uid'), 'message_date_utc': receipt,
         'observation_start_utc': start, 'observation_end_utc': end,
@@ -179,7 +191,7 @@ def insert_observation(conn, rows):
             sql.Identifier(table), sql.SQL(', ').join(map(sql.Identifier, row)),
             sql.SQL(', ').join(sql.Placeholder() for _ in row))
         if table == 'observations':
-            query += sql.SQL(' ON CONFLICT (simulation_id, device_id, message_uid) WHERE message_uid IS NOT NULL DO NOTHING RETURNING id')
+            query += sql.SQL(' ON CONFLICT (source, session_id, device_id, message_uid) WHERE message_uid IS NOT NULL DO NOTHING RETURNING id')
             result = conn.execute(query, tuple(row.values())).fetchone()
             if result is None:
                 return None

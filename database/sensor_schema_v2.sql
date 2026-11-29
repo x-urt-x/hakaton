@@ -4,7 +4,8 @@ BEGIN;
 
 CREATE TABLE observations (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    simulation_id bigint,
+    source text NOT NULL CHECK (length(btrim(source)) > 0),
+    session_id bigint NOT NULL,
     device_id text NOT NULL CHECK (length(device_id) > 0),
     sensor_type smallint NOT NULL CHECK (sensor_type BETWEEN 0 AND 7),
     protocol_version smallint NOT NULL DEFAULT 1 CHECK (protocol_version > 0),
@@ -113,13 +114,14 @@ CREATE TABLE pulse_periodic (
     FOREIGN KEY (id, pulse_type) REFERENCES acoustic (id, pulse_type) ON DELETE CASCADE
 );
 
-CREATE INDEX observations_scope_time_idx ON observations (simulation_id, observation_start_utc);
-CREATE INDEX observations_device_time_idx ON observations (simulation_id, device_id, observation_start_utc);
+CREATE INDEX observations_scope_time_idx ON observations (source, session_id, observation_start_utc);
+CREATE INDEX observations_device_time_idx ON observations (source, session_id, device_id, observation_start_utc);
 CREATE UNIQUE INDEX observations_message_uid_idx
-    ON observations (simulation_id, device_id, message_uid) NULLS NOT DISTINCT
+    ON observations (source, session_id, device_id, message_uid)
     WHERE message_uid IS NOT NULL;
 
-COMMENT ON COLUMN observations.simulation_id IS 'Import identifier; NULL for real observations';
+COMMENT ON COLUMN observations.source IS 'Input transport assigned by the importer: simulation, serial, kineis, etc.';
+COMMENT ON COLUMN observations.session_id IS 'User-assigned session identifier scoped by source';
 COMMENT ON COLUMN observations.protocol_version IS 'Decoder format version assigned by the importer, not a wire field';
 COMMENT ON COLUMN observations.payload IS '20 protocol bytes without transport padding';
 COMMENT ON COLUMN observations.interval_ms IS 'Known acquisition interval even if absolute UTC cannot be resolved';

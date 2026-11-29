@@ -30,7 +30,7 @@ def to_wgs84(position, latitude, longitude):
     return lat, lon, z
 
 
-def read_packets(path, latitude, longitude, simulation_id):
+def read_packets(path, latitude, longitude, session_id):
     packets, skipped = [], 0
     with Path(path).open(encoding='utf-8-sig') as source:
         for line_no, line in enumerate(source, 1):
@@ -46,7 +46,7 @@ def read_packets(path, latitude, longitude, simulation_id):
                     raise ValueError('Invalid interval_ms')
                 start = resolve_start_utc(data['start_time_ms'], receipt, interval, 3599999)
                 lat, lon, altitude = to_wgs84(row['simulated_position_m'], latitude, longitude)
-                meta = {'simulation_id': simulation_id, 'device_id': row['device_id'],
+                meta = {'source': 'simulation', 'session_id': session_id, 'device_id': row['device_id'],
                         'message_uid': row.get('message_uid'), 'protocol_version': 1,
                         'interval_ms': interval, 'message_date_utc': receipt,
                         'observation_start_utc': start,
@@ -75,8 +75,8 @@ def start_hour(value):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('path', nargs='?', type=Path, default=DEFAULT_INPUT, help=f'JSONL path (default: {DEFAULT_INPUT})')
-    cli.add_argument('--simulation-id', type=int, required=True, help='ID of the imported data set')
-    cli.add_argument('-r', '--replace', action='store_true', help='Replace the existing simulation ID')
+    cli.add_argument('--session-id', type=int, required=True, help='ID of the imported data set')
+    cli.add_argument('-r', '--replace', action='store_true', help='Replace the existing simulation session')
     cli.add_argument('--start-hour', type=start_hour, default=None, help='Target UTC hour, e.g. 2026-11-29T12 (default: current UTC hour)')
     cli.add_argument('--latitude', type=float, default=0.0, help='Origin latitude (default: 0)')
     cli.add_argument('--longitude', type=float, default=0.0, help='Origin longitude (default: 0)')
@@ -85,9 +85,9 @@ def main():
     target = args.start_hour or datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     try:
         to_wgs84((0, 0, 0), args.latitude, args.longitude)
-        if not -(2**63) <= args.simulation_id < 2**63:
-            raise ValueError('simulation-id outside bigint range')
-        packets, skipped = read_packets(args.path, args.latitude, args.longitude, args.simulation_id)
+        if not -(2**63) <= args.session_id < 2**63:
+            raise ValueError('session-id outside bigint range')
+        packets, skipped = read_packets(args.path, args.latitude, args.longitude, args.session_id)
         if not packets:
             raise ValueError('No readable packets; database not modified')
         earliest = min(m['observation_start_utc'] for _, _, m in packets)
@@ -101,11 +101,11 @@ def main():
             # A file is an atomic data set; individual packets use savepoints.
             # This also prevents a failed replacement from deleting old data.
             with conn.transaction():
-                exists = conn.execute('SELECT 1 FROM observations WHERE simulation_id = %s LIMIT 1', (args.simulation_id,)).fetchone()
+                exists = conn.execute('SELECT 1 FROM observations WHERE source = %s AND session_id = %s LIMIT 1', ('simulation', args.session_id)).fetchone()
                 if exists and not args.replace:
-                    raise ValueError('simulation_id already exists; use -r to replace')
+                    raise ValueError('simulation session_id already exists; use -r to replace')
                 if exists:
-                    conn.execute('DELETE FROM observations WHERE simulation_id = %s', (args.simulation_id,))
+                    conn.execute('DELETE FROM observations WHERE source = %s AND session_id = %s', ('simulation', args.session_id))
                 for line_no, payload, meta in packets:
                     for key in ('message_date_utc', 'observation_start_utc', 'position_date_utc'):
                         meta[key] += delta
@@ -120,7 +120,7 @@ def main():
                         print(f'Skipped line {line_no}: {exc}')
                 if imported == 0:
                     raise ValueError('No observations imported; transaction rolled back')
-        print(f'Simulation ID: {args.simulation_id}; UTC hour: {target.isoformat()}')
+        print(f'Source: simulation; session ID: {args.session_id}; UTC hour: {target.isoformat()}')
         print(f'Total: {imported + duplicates + skipped}; imported: {imported}; duplicates: {duplicates}; skipped: {skipped}')
     except (OSError, ValueError, KeyError, ImportError) as exc:
         cli.exit(1, f'Import failed: {exc}\n')

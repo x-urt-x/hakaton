@@ -1,10 +1,11 @@
-"""USB transport shared by the console and graphical demonstrations."""
+"""USB framing and clock synchronization shared by Serial applications."""
 from datetime import datetime, timezone
-from common.packet_decoder import decode_hex
+
+_HEX = frozenset('0123456789abcdefABCDEF')
 
 
-def handle_line(port, line):
-    """Answer clock requests and return a packet, or None for diagnostics."""
+def handle_raw_line(port, line):
+    """Answer clock requests and return 20 wire bytes, or None for diagnostics."""
     line = line.strip()
     if line == 'RTC?':
         t = datetime.now(timezone.utc)
@@ -13,9 +14,6 @@ def handle_line(port, line):
         t = datetime.now(timezone.utc)
         ms = (t.minute * 60 + t.second) * 1000 + t.microsecond // 1000
         port.write(f'{ms}\n'.encode('ascii'))
-    elif len(line) == 40:
-        try:
-            return decode_hex(line)
-        except ValueError:
-            pass
+    elif len(line) == 40 and all(c in _HEX for c in line):
+        return bytes.fromhex(line)
     return None
