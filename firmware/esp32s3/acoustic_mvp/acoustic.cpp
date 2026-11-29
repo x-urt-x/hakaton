@@ -68,7 +68,8 @@ bool acoustic_begin(AcousticState* state, uint32_t interval_ms,uint32_t start_ms
     state->points=state->blocks=state->pulse_count=0; state->start_level=state->last_level; state->first_peak=state->last_peak=state->last_period=0;
     state->sum_period=state->sum_jitter=state->sum_level=state->sum_duration=0;
     memset(state->band_sum,0,sizeof(state->band_sum)); memset(state->best,0,sizeof(state->best));
-    memset(&state->current,0,sizeof(state->current)); state->clipping=state->active=false;
+    memset(&state->current,0,sizeof(state->current)); state->clipping=state->active=state->pulse_rejected=false;
+    state->pulse_raw_peak=0;
     return true;
 }
 // Use the latest 16 block levels even across observation boundaries.
@@ -82,7 +83,7 @@ static void add_point(AcousticState* state){
     }
     uint8_t m=state->group_count/2;
     uint8_t v=state->group_count&1?sorted[m]:(uint8_t)(((uint16_t)sorted[m-1]+sorted[m]+1)/2);
-    // Smooth only the slow envelope. The impulse detector still sees raw block RMS.
+    // Smooth only the slow envelope. Raw front detection is independent.
     // Use actual elapsed time: the final observation group may be shorter than 256 ms.
     uint32_t now_ms=state->samples_seen/8UL;
     uint32_t dt=now_ms-(uint32_t)state->points*256UL;
@@ -124,43 +125,114 @@ static void add_pulse(AcousticState* state, uint16_t end){
     else if(state->current.rms>state->best[1].rms)state->best[1]=state->current;
     state->active=false;
 }
-static void impulse(AcousticState* state, uint16_t rms,const uint16_t* data,uint16_t n,const uint32_t* bands){
-    const uint16_t bg=(uint16_t)(state->baseline/256);
-    uint32_t relative=(uint32_t)bg*PULSE_RELATIVE_THRESHOLD+PULSE_RELATIVE_MARGIN;
-    if(relative<PULSE_RELATIVE_MIN_RMS)relative=PULSE_RELATIVE_MIN_RMS;
-    const bool loud=(rms>=relative || rms>=PULSE_ABSOLUTE_THRESHOLD);
-    const bool rising=state->previous_rms_ready && rms>state->previous_rms &&
-        (uint16_t)(rms-state->previous_rms)>=PULSE_MIN_RISE_RATE;
-    const bool was_active=state->active;
-    if(state->active){
-        const uint16_t age=state->blocks-state->pulse_start;
-        const uint16_t since_peak=state->blocks-state->current.time;
-        // Confirm only a sufficiently large, fast fall from the local peak.
-        if(age<=PULSE_MAX_DURATION_MS/16U && since_peak && rms<state->current.rms){
-            const uint16_t excursion=state->current.rms-state->pulse_floor;
-            const uint16_t drop=state->current.rms-rms;
-            if((uint32_t)drop*100U >= (uint32_t)excursion*PULSE_MIN_DROP_PERCENT &&
-               (uint32_t)drop >= (uint32_t)since_peak*PULSE_MIN_FALL_RATE){
+// Insertion sort is sufficient for the small fixed-size integer windows.
+static uint16_t median(uint16_t* values,uint8_t count){
+    if(!count)return 0;
+    for(uint8_t i=1;i<count;++i){
+        uint16_t x=values[i];uint8_t j=i;
+        while(j && values[j-1]>x){values[j]=values[j-1];--j;}
+        values[j]=x;
+    }
+    const uint8_t mid=count/2U;
+    return count&1U?values[mid]:(uint16_t)(((uint32_t)values[mid-1]+values[mid])/2U);
+}
+static uint16_t recent_floor(const AcousticState* state){
+    if(state->rms_history_count<3U)return state->previous_rms;
+    uint16_t values[PULSE_FLOOR_BLOCKS];
+    memcpy(values,state->rms_history,state->rms_history_count*sizeof(uint16_t));
+    return median(values,state->rms_history_count);
+}
+// Search on individual DC-removed samples, independently of block RMS.
+// A qualifying rising run may continue across a block boundary.
+static uint16_t raw_front(AcousticState* state,int16_t sample){
+    const uint16_t v=sample<0?(uint16_t)(-(int32_t)sample):(uint16_t)sample;
+    uint16_t* h=state->raw_history;
+    if(state->raw_history_count && v<h[2])state->raw_front_qualified=false;
+    if(state->raw_history_count>=3U && h[0]<=h[1] && h[1]<=h[2] && h[2]<=v &&
+       (uint16_t)(v-h[0])>=PULSE_RAW_MIN_RISE){
+        state->raw_front_qualified=true;
+    }
+    h[0]=h[1];h[1]=h[2];h[2]=v;
+    if(state->raw_history_count<3U)++state->raw_history_count;
+    return state->raw_front_qualified?v:0U;
+}
+static uint32_t raw_threshold(uint16_t floor){
+    const uint32_t t=((uint32_t)floor*PULSE_FLOOR_FACTOR_PERCENT+50U)/100U+PULSE_FLOOR_MARGIN;
+    return t<PULSE_MIN_THRESHOLD?PULSE_MIN_THRESHOLD:t;
+}
+// Second floor: median excess of preceding local maxima of block raw peaks.
+static uint16_t recent_peak_floor(const AcousticState* state){
+    if(state->peak_history_count<PULSE_PEAK_MIN_HISTORY)return 0;
+    uint16_t values[PULSE_PEAK_HISTORY];
+    memcpy(values,state->peak_history,state->peak_history_count*sizeof(uint16_t));
+    return median(values,state->peak_history_count);
+}
+static void remember_raw_peak(AcousticState* state,uint16_t raw_peak,uint16_t floor){
+    // Confirm the preceding maximum only after a lower block arrives.
+    if(state->rms_history_count>=4U && state->previous_raw_peak>=state->older_raw_peak &&
+       state->previous_raw_peak>raw_peak && state->previous_raw_peak>state->previous_raw_floor){
+        const uint16_t excess=state->previous_raw_peak-state->previous_raw_floor;
+        state->peak_history[state->peak_history_write]=excess;
+        state->peak_history_write=(state->peak_history_write+1U)%PULSE_PEAK_HISTORY;
+        if(state->peak_history_count<PULSE_PEAK_HISTORY)++state->peak_history_count;
+    }
+    state->older_raw_peak=state->previous_raw_peak;
+    state->previous_raw_peak=raw_peak;
+    state->previous_raw_floor=floor;
+}
+static void impulse(AcousticState* state,uint16_t raw_peak,uint16_t rms,
+                    const uint16_t* data,uint16_t n,const uint32_t* bands){
+    const uint16_t floor=recent_floor(state);
+    // Freeze the reference during a run of qualifying raw peaks.
+    const uint16_t ref=(state->active || state->pulse_rejected)?state->pulse_floor:floor;
+    const bool above=state->rms_history_count>=3U && raw_peak>=raw_threshold(ref);
+    if(!above){
+        if(state->active){
+            // The first nonqualifying block closes the run, but does not
+            // count toward the minimum support after its peak.
+            const uint16_t width=state->blocks-state->pulse_start;
+            const uint16_t trailing=state->blocks-state->current.time-1U;
+            // Compare the completed maximum with the frozen second floor.
+            // No additive margin or MAD multiplier; keep support blocks intact.
+            const bool significant=(uint32_t)state->pulse_raw_peak>
+                (uint32_t)state->pulse_floor+state->pulse_peak_floor;
+            if(significant && width>=PULSE_MIN_DURATION_MS/16U && trailing>=PULSE_MIN_DECAY_MS/16U)
                 add_pulse(state,state->blocks);
-            }
+            else state->active=false;
         }
-        // Sustained or slowly decaying candidates are not pulses.
-        if(state->active && age>=PULSE_MAX_DURATION_MS/16U)state->active=false;
+        state->pulse_rejected=false;
+    }else if(!state->pulse_rejected){
+        if(!state->active){
+            state->active=true;
+            state->pulse_floor=floor;
+            state->pulse_peak_floor=recent_peak_floor(state);
+            state->pulse_start=state->blocks;
+            state->pulse_raw_peak=0;
+            memset(&state->current,0,sizeof(state->current));
+        }
+        // Do not divide a sustained run into short pulses.
+        if((uint16_t)(state->blocks-state->pulse_start)>=PULSE_MAX_DURATION_MS/16U){
+            state->active=false;
+            state->pulse_rejected=true;
+        }else if(raw_peak>state->pulse_raw_peak){
+            state->pulse_raw_peak=raw_peak;
+            // Preserve the protocol's RMS level and block time units.
+            state->current.rms=rms;
+            state->current.time=state->blocks;
+            state->current.freq=dominant(data,n);
+            shares(bands,state->current.low,state->current.mid);
+        }
     }
-    if(!was_active && loud && rising){
-        state->active=true;state->pulse_start=state->blocks;state->pulse_floor=state->previous_rms;
-        memset(&state->current,0,sizeof(state->current));
-    }
-    if(state->active && rms>state->current.rms){
-        state->current.rms=rms;state->current.time=state->blocks;
-        state->current.freq=dominant(data,n);shares(bands,state->current.low,state->current.mid);
-    }
-    if(!state->active)state->baseline+=((int32_t)rms*256-state->baseline)/8;
-    state->previous_rms=rms;state->previous_rms_ready=true;
+    remember_raw_peak(state,raw_peak,floor);
+    state->rms_history[state->rms_history_write]=rms;
+    state->rms_history_write=(state->rms_history_write+1U)%PULSE_FLOOR_BLOCKS;
+    if(state->rms_history_count<PULSE_FLOOR_BLOCKS)++state->rms_history_count;
+    state->previous_rms=rms;
 }
 bool acoustic_feed(AcousticState* state, const uint16_t* data,uint16_t n){
     if(!n || n>128 || state->samples_seen+n>state->interval*8UL || (n!=128 && state->samples_seen+n!=state->interval*8UL))return false;
     uint32_t energy=0, bands[3]={0,0,0};
+    uint16_t raw_peak=0;
     for(uint16_t i=0;i<n;++i){
         uint16_t raw=data[i]; if(raw==0 || raw>=1023)state->clipping=true; if(raw>1023)raw=1023;
         int32_t x=(int32_t)raw*16;
@@ -170,12 +242,13 @@ bool acoustic_feed(AcousticState* state, const uint16_t* data,uint16_t n){
         state->lp1+=((ac-state->lp1)*61)/256; // Approximate 350 Hz crossover.
         state->lp2+=((ac-state->lp2)*150)/256; // Approximate 1200 Hz crossover; coarse bands.
         int16_t v=(int16_t)(ac/16), l=(int16_t)(state->lp1/16), m=(int16_t)((state->lp2-state->lp1)/16), h=(int16_t)((ac-state->lp2)/16);
+        const uint16_t candidate=raw_front(state,v);
+        if(candidate>raw_peak)raw_peak=candidate;
         energy+=(uint32_t)((int32_t)v*v);
         bands[0]+=(uint32_t)((int32_t)l*l);bands[1]+=(uint32_t)((int32_t)m*m);bands[2]+=(uint32_t)((int32_t)h*h);
     }
     uint16_t rms=root32(energy/n);
-    if(!state->previous_rms_ready)state->baseline=(int32_t)rms*256;
-    impulse(state, rms,data,n,bands);
+    impulse(state,raw_peak,rms,data,n,bands);
     // Scale energies before accumulation to avoid overflow in long windows.
     if(!state->active)for(uint8_t i=0;i<3;++i)state->band_sum[i]+=(bands[i]/n)/4;
     state->group[state->group_write]=level(rms);

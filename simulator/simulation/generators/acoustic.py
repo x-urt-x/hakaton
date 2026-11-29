@@ -71,9 +71,17 @@ class AcousticGenerator:
                 period = source.get('period_s',0)
                 phase_time = np.mod(relative,period) if period>0 else relative
                 length = source.get('pulse_duration_s',0.08)
-                attack = source.get('attack_s',0.004)
-                decay = source.get('decay_s',0.025)
-                env = np.minimum(np.maximum(phase_time,0)/max(attack,1e-6),1)*np.exp(-np.maximum(phase_time-attack,0)/max(decay,1e-6))
+                attack = float(source.get('attack_s',0.004))
+                decay = float(source.get('decay_s',0.025))
+                if not 0 < attack < length or decay <= 0:
+                    raise ValueError('Pulse requires 0 < attack_s < pulse_duration_s and decay_s > 0')
+                # Raised-cosine onset and tail avoid hard transitions in synthetic clicks.
+                u = np.clip(phase_time/attack,0,1)
+                rise = 0.5*(1-np.cos(np.pi*u))
+                tail_time = min(attack, length-attack)
+                v = np.clip((length-phase_time)/tail_time,0,1)
+                tail = 0.5*(1-np.cos(np.pi*v))
+                env = rise*np.exp(-np.maximum(phase_time-attack,0)/decay)*tail
                 env *= active & (phase_time>=0) & (phase_time<length)
             elif kind in ('tone', 'motor'):
                 fade = source.get('fade_s',0.2)

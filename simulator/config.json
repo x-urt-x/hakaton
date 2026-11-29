@@ -642,12 +642,9 @@
         -4450,
         0
       ],
-      "amplitude_adc": 2600,
-	"propagation": {
-	    "spreading_exponent": 0.6
-	},
+      "amplitude_adc": 3900,
       "pulse_duration_s": 0.1,
-      "attack_s": 0.003,
+      "attack_s": 0.002,
       "decay_s": 0.035,
       "tones": [
         {
@@ -658,7 +655,10 @@
           "frequency_hz": 2000,
           "weight": 0.3
         }
-      ]
+      ],
+      "propagation": {
+        "spreading_exponent": 0.7
+      }
     },
     {
       "id": "periodic_tone",
@@ -672,11 +672,8 @@
         0
       ],
       "amplitude_adc": 4500,
-	"propagation": {
-	    "spreading_exponent": 0.6
-	},
       "pulse_duration_s": 0.1,
-      "attack_s": 0.004,
+      "attack_s": 0.008,
       "decay_s": 0.035,
       "tones": [
         {

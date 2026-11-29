@@ -171,7 +171,7 @@ class Viewer:
         self.inspect_button=ttk.Button(controls,text='Inspect packet',command=self.inspect_packet);self.inspect_button.pack(side='right',padx=4)
         self.inspector=None
         self.note=ttk.Label(self.right,text='',wraplength=490,justify='left');self.note.grid(row=2,column=0,sticky='ew')
-        self.detailfig=Figure(figsize=(6,6),dpi=100);self.detailfig.subplots_adjust(left=.15,right=.98,bottom=.08,top=.98,hspace=.22);self.detailcanvas=FigureCanvasTkAgg(self.detailfig,master=self.right);self.detailcanvas.get_tk_widget().grid(row=3,column=0,sticky='nsew')
+        self.detailfig=Figure(figsize=(6,6),dpi=100,layout="constrained");self.detailcanvas=FigureCanvasTkAgg(self.detailfig,master=self.right);self.detailcanvas.get_tk_widget().grid(row=3,column=0,sticky='nsew')
         toolbar2=NavigationToolbar2Tk(self.detailcanvas,self.right,pack_toolbar=False);toolbar2.update();toolbar2.grid(row=4,column=0,sticky='ew')
         self.detailinfo=ttk.Label(self.right,text='',wraplength=490,justify='left');self.detailinfo.grid(row=5,column=0,sticky='ew')
         bottom=ttk.Frame(outer);bottom.grid(row=2,column=0,sticky='ew',pady=(6,0));ttk.Label(bottom,text='Time (s)').pack(side='left')
@@ -370,7 +370,11 @@ class Viewer:
             a.set(ylabel='Amplitude (ADC ref.)',ylim=(0,max(1,a.get_ylim()[1])));b.set(ylabel='Position (m)');c.set(ylabel='Source tone (Hz)',ylim=(0,max(4000,c.get_ylim()[1])))
         for ax in axes:
             ax.set_xlim(0,self.end);ax.grid(alpha=.2);self.cursors.append(ax.axvline(self.t,color='black',lw=1,alpha=.7,animated=True));handles,labels=ax.get_legend_handles_labels()
-            if handles:ax.legend(loc='upper right',fontsize=7,ncol=2 if len(handles)>3 else 1)
+            if handles:
+                if kind=='devices':
+                    ax.legend(loc='center left',bbox_to_anchor=(1.02,.5),fontsize=7,frameon=False,borderaxespad=0)
+                else:
+                    ax.legend(loc='upper right',fontsize=7,ncol=2 if len(handles)>3 else 1)
         for ax in axes:ax.callbacks.connect('xlim_changed',self.refresh_detail_range)
         axes[-1].set_xlabel('Simulation time (s)');self.detailcanvas.draw_idle();self.status.configure(text='Select a marker or object in the list. Use the bottom timeline to move all cursors.');self.update_detail_info()
 
